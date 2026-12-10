@@ -1,6 +1,10 @@
 (() => {
   const Core = window.HexCore;
   const RAW = window.LCU_DATA;
+  const AUGMENT_LIST = window.AUGMENT_DATA?.augments || [];
+  const AUGMENT_BY_ID = new Map(
+    AUGMENT_LIST.map((augment) => [Number(augment.id), augment])
+  );
   const STORAGE_KEY = "hex-aram-ledger:v3";
   const THEME_KEY = "hex-aram-ledger-theme";
   const PLAYER_COLORS = ["#5ed6a7", "#77b7f0", "#f0c665", "#ff8a72", "#bf9cf4", "#66d9d5"];
@@ -9,6 +13,7 @@
     matches: ["对局记录", "对局"],
     ledger: ["红包流水", "流水"],
     daily: ["每日收支", "每日"],
+    fun: ["海克斯趣味数据", "趣味"],
     scoring: ["评分标准", "评分"],
     players: ["成员档案", "成员"],
     settings: ["设置与数据", "设置"],
@@ -20,6 +25,7 @@
     matchPlayer: "all",
     ledgerPlayer: "all",
     dailyDate: "",
+    augmentRarity: "all",
   };
 
   let state = loadState();
@@ -330,6 +336,7 @@
     if (ui.view === "matches") els.viewRoot.innerHTML = renderMatches();
     if (ui.view === "ledger") els.viewRoot.innerHTML = renderLedger();
     if (ui.view === "daily") els.viewRoot.innerHTML = renderDaily();
+    if (ui.view === "fun") els.viewRoot.innerHTML = renderFun();
     if (ui.view === "scoring") els.viewRoot.innerHTML = renderScoring();
     if (ui.view === "players") els.viewRoot.innerHTML = renderPlayers();
     if (ui.view === "settings") els.viewRoot.innerHTML = renderSettings();
@@ -918,6 +925,370 @@
     `;
   }
 
+  function augmentMeta(augmentId) {
+    return (
+      AUGMENT_BY_ID.get(Number(augmentId)) || {
+        id: Number(augmentId),
+        name: `海克斯 ${augmentId}`,
+        rarity: "unknown",
+        tags: [],
+        icon: "",
+      }
+    );
+  }
+
+  function augmentRarityInfo(rarity) {
+    return {
+      kSilver: { label: "白银", tone: "silver" },
+      kGold: { label: "黄金", tone: "gold" },
+      kPrismatic: { label: "棱彩", tone: "prismatic" },
+    }[rarity] || { label: "特殊", tone: "" };
+  }
+
+  function augmentTagLabel(tag) {
+    return {
+      kDamage: "伤害",
+      kUtility: "功能",
+      kResilience: "生存",
+      kQuest: "任务",
+      kAlly: "协同",
+      kEconomy: "经济",
+      kGeneral: "通用",
+    }[tag] || String(tag || "").replace(/^k/, "");
+  }
+
+  function augmentIconMarkup(augment, className = "") {
+    const meta = augmentMeta(augment.id || augment);
+    return meta.icon
+      ? `<img class="augment-icon ${className}" src="${escapeHtml(
+          meta.icon
+        )}" alt="${escapeHtml(meta.name)}" loading="lazy" />`
+      : `<span class="augment-icon augment-icon-empty ${className}">${escapeHtml(
+          initials(meta.name)
+        )}</span>`;
+  }
+
+  function trackedAugmentEntries() {
+    const entries = [];
+    for (const match of state.matches) {
+      for (const player of trackedPlayers(match)) {
+        const augmentIds = (player.augments || [])
+          .map(Number)
+          .filter((id) => id > 0);
+        if (!augmentIds.length) continue;
+        entries.push({
+          match,
+          player,
+          augmentIds,
+          augments: augmentIds.map(augmentMeta),
+          win: Boolean(player.win),
+        });
+      }
+    }
+    return entries;
+  }
+
+  function aggregateAugments(entries) {
+    const stats = new Map();
+    for (const entry of entries) {
+      for (const augment of entry.augments) {
+        const row = stats.get(augment.id) || {
+          augment,
+          picks: 0,
+          wins: 0,
+          players: new Set(),
+          champions: new Set(),
+        };
+        row.picks += 1;
+        if (entry.win) row.wins += 1;
+        row.players.add(entry.player.id);
+        row.champions.add(entry.player.championId);
+        stats.set(augment.id, row);
+      }
+    }
+    return [...stats.values()].map((row) => ({
+      ...row,
+      winRate: row.picks ? row.wins / row.picks : 0,
+    }));
+  }
+
+  function augmentPairStats(entries) {
+    const pairs = new Map();
+    for (const entry of entries) {
+      for (let left = 0; left < entry.augments.length; left += 1) {
+        for (
+          let right = left + 1;
+          right < entry.augments.length;
+          right += 1
+        ) {
+          const ids = [entry.augments[left].id, entry.augments[right].id].sort(
+            (a, b) => a - b
+          );
+          const key = ids.join("-");
+          const pair = pairs.get(key) || {
+            ids,
+            augments: ids.map(augmentMeta),
+            picks: 0,
+            wins: 0,
+          };
+          pair.picks += 1;
+          if (entry.win) pair.wins += 1;
+          pairs.set(key, pair);
+        }
+      }
+    }
+    return [...pairs.values()].map((pair) => ({
+      ...pair,
+      winRate: pair.picks ? pair.wins / pair.picks : 0,
+      smoothedWinRate: (pair.wins + 2) / (pair.picks + 4),
+    }));
+  }
+
+  function personalAugmentPreferences(entries) {
+    return state.players
+      .map((player) => {
+        const playerEntries = entries.filter(
+          (entry) => entry.player.id === player.id
+        );
+        const stats = aggregateAugments(playerEntries).sort(
+          (a, b) =>
+            b.picks - a.picks ||
+            b.winRate - a.winRate ||
+            a.augment.name.localeCompare(b.augment.name, "zh-CN")
+        );
+        return {
+          player,
+          games: playerEntries.length,
+          choices: playerEntries.reduce(
+            (sum, entry) => sum + entry.augments.length,
+            0
+          ),
+          favorites: stats.slice(0, 3),
+        };
+      })
+      .sort((a, b) => b.games - a.games);
+  }
+
+  function renderFun() {
+    const entries = trackedAugmentEntries();
+    if (!entries.length) {
+      return `<section class="panel"><div class="empty-state"><div class="empty-icon">${icon(
+        "flame"
+      )}</div><strong>还没有海克斯数据</strong><span>同步完整对局后会自动统计。</span></div></section>`;
+    }
+
+    const stats = aggregateAugments(entries);
+    const totalPicks = entries.reduce(
+      (sum, entry) => sum + entry.augments.length,
+      0
+    );
+    const averagePicks = totalPicks / entries.length;
+    const topPicked = stats
+      .slice()
+      .sort(
+        (a, b) =>
+          b.picks - a.picks ||
+          b.winRate - a.winRate ||
+          a.augment.name.localeCompare(b.augment.name, "zh-CN")
+      )
+      .slice(0, 8);
+    const minWinRatePicks = ui.augmentRarity === "all" ? 3 : 2;
+    const rarityFiltered = stats.filter((row) => {
+      if (ui.augmentRarity === "all") return true;
+      return augmentRarityInfo(row.augment.rarity).tone === ui.augmentRarity;
+    });
+    const winRateRanking = rarityFiltered
+      .filter((row) => row.picks >= minWinRatePicks)
+      .sort(
+        (a, b) =>
+          b.winRate - a.winRate ||
+          b.picks - a.picks ||
+          a.augment.name.localeCompare(b.augment.name, "zh-CN")
+      )
+      .slice(0, 12);
+    const prismaticStats = stats
+      .filter((row) => row.augment.rarity === "kPrismatic")
+      .sort(
+        (a, b) =>
+          b.picks - a.picks ||
+          b.winRate - a.winRate ||
+          a.augment.name.localeCompare(b.augment.name, "zh-CN")
+      );
+    const prismaticBestRate = prismaticStats
+      .filter((row) => row.picks >= 2)
+      .sort(
+        (a, b) =>
+          b.winRate - a.winRate ||
+          b.picks - a.picks ||
+          a.augment.name.localeCompare(b.augment.name, "zh-CN")
+      )
+      .slice(0, 4);
+    const pairs = augmentPairStats(entries)
+      .filter((pair) => pair.picks >= 2)
+      .sort(
+        (a, b) =>
+          b.smoothedWinRate - a.smoothedWinRate ||
+          b.picks - a.picks ||
+          a.ids[0] - b.ids[0]
+      )
+      .slice(0, 8);
+    const preferences = personalAugmentPreferences(entries);
+    const maxPrismaticPicks = Math.max(
+      ...prismaticStats.map((row) => row.picks),
+      1
+    );
+
+    return `
+      <section class="method-card fun-hero">
+        <div class="eyebrow">HEX AUGMENT LAB</div>
+        <h2>海克斯实验室</h2>
+        <p>统计范围是车队成员参加过的所有海斗对局。胜率按“选到该海克斯的玩家所在队伍是否获胜”计算，双海克斯组合使用贝叶斯平滑排序，避免两次全胜直接封神。</p>
+        <div class="fun-stat-strip">
+          <span><strong>${entries.length}</strong> 条玩家对局记录</span>
+          <span><strong>${totalPicks}</strong> 次海克斯选择</span>
+          <span><strong>${stats.length}</strong> 个不同海克斯</span>
+          <span><strong>${averagePicks.toFixed(1)}</strong> 个 / 人 / 局</span>
+        </div>
+      </section>
+
+      <div class="section-row">
+        <div><h2>最常选择</h2><p>车队成员最喜欢拿到的海克斯</p></div>
+        <span class="tag flame">${topPicked.length} 个热门</span>
+      </div>
+      <div class="augment-card-grid">
+        ${topPicked
+          .map(
+            (row, index) => `<button class="augment-card" data-action="open-augment" data-augment-id="${row.augment.id}">
+              <span class="augment-rank">${String(index + 1).padStart(2, "0")}</span>
+              ${augmentIconMarkup(row.augment, "large")}
+              <div class="augment-card-copy">
+                <strong>${escapeHtml(row.augment.name)}</strong>
+                <span>${augmentRarityInfo(row.augment.rarity).label} · ${row.picks} 次 · 胜率 ${formatPercent(row.winRate, 0)}</span>
+              </div>
+              <span class="augment-card-arrow">${icon("chevron")}</span>
+            </button>`
+          )
+          .join("")}
+      </div>
+
+      <div class="two-columns fun-analysis-grid">
+        <section class="panel">
+          <div class="panel-header">
+            <div class="panel-title"><h2>高胜率海克斯</h2><p>${ui.augmentRarity === "all" ? "至少使用 3 次" : "至少使用 2 次"}才进入榜单</p></div>
+            <div class="segmented-control augment-rarity-filter">
+              ${[
+                ["all", "全部"],
+                ["silver", "白银"],
+                ["gold", "黄金"],
+                ["prismatic", "棱彩"],
+              ]
+                .map(
+                  ([value, label]) => `<button class="${ui.augmentRarity === value ? "active" : ""}" data-action="augment-rarity" data-rarity="${value}">${label}</button>`
+                )
+                .join("")}
+            </div>
+          </div>
+          <div class="table-shell">
+            <table class="data-table augment-rate-table">
+              <thead><tr><th>海克斯</th><th>品质</th><th class="text-right">选取</th><th class="text-right">胜率</th></tr></thead>
+              <tbody>
+                ${
+                  winRateRanking.length
+                    ? winRateRanking
+                        .map(
+                          (row) => `<tr class="clickable-row" data-action="open-augment" data-augment-id="${row.augment.id}">
+                            <td><div class="augment-table-name">${augmentIconMarkup(row.augment)}<strong>${escapeHtml(row.augment.name)}</strong></div></td>
+                            <td><span class="tag ${augmentRarityInfo(row.augment.rarity).tone}">${augmentRarityInfo(row.augment.rarity).label}</span></td>
+                            <td class="text-right mono">${row.picks}</td>
+                            <td class="text-right"><strong class="mono ${row.winRate >= 0.5 ? "positive" : "negative"}">${formatPercent(row.winRate, 0)}</strong><div class="mini-bar" style="margin-left:auto;margin-top:4px;width:52px"><span style="width:${row.winRate * 100}%"></span></div></td>
+                          </tr>`
+                        )
+                        .join("")
+                    : `<tr><td colspan="4"><div class="empty-state" style="min-height:120px"><span>当前品质的样本还不够。</span></div></td></tr>`
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-header"><div class="panel-title"><h2>最佳双海克斯组合</h2><p>至少出现 2 次，按平滑胜率排序</p></div><span class="tag prismatic">${pairs.length} 组</span></div>
+          <div class="augment-pair-list">
+            ${pairs
+              .map(
+                (pair, index) => `<div class="augment-pair-row">
+                  <span class="augment-rank">${String(index + 1).padStart(2, "0")}</span>
+                  <div class="augment-pair-icons">${pair.augments.map((augment) => augmentIconMarkup(augment)).join("")}</div>
+                  <div class="augment-pair-copy"><strong>${pair.augments.map((augment) => escapeHtml(augment.name)).join(" + ")}</strong><span>${pair.picks} 次 · ${pair.wins} 胜</span></div>
+                  <strong class="mono ${pair.winRate >= 0.5 ? "positive" : "negative"}">${formatPercent(pair.winRate, 0)}</strong>
+                </div>`
+              )
+              .join("") || `<div class="empty-state"><span>双海克斯样本还不够。</span></div>`}
+          </div>
+        </section>
+      </div>
+
+      <div class="section-row"><div><h2>棱彩海克斯表现</h2><p>棱彩选择次数与胜率</p></div><span class="tag prismatic">${prismaticStats.length} 个棱彩</span></div>
+      <div class="two-columns fun-prismatic-grid">
+        <section class="panel">
+          <div class="panel-header"><div class="panel-title"><h2>最常出现的棱彩</h2><p>按选取次数排序</p></div></div>
+          <div class="augment-performance-list">
+            ${prismaticStats
+              .slice(0, 8)
+              .map(
+                (row) => `<button class="augment-performance-row" data-action="open-augment" data-augment-id="${row.augment.id}">
+                  ${augmentIconMarkup(row.augment, "large")}
+                  <div class="augment-performance-copy"><strong>${escapeHtml(row.augment.name)}</strong><span>${row.picks} 次 · 胜率 ${formatPercent(row.winRate, 0)}</span><div class="augment-popularity-bar"><span style="width:${(row.picks / maxPrismaticPicks) * 100}%"></span></div></div>
+                  <span class="mono ${row.winRate >= 0.5 ? "positive" : "negative"}">${formatPercent(row.winRate, 0)}</span>
+                </button>`
+              )
+              .join("")}
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-header"><div class="panel-title"><h2>棱彩高胜率</h2><p>至少出现 2 次</p></div></div>
+          <div class="augment-performance-list">
+            ${prismaticBestRate
+              .map(
+                (row, index) => `<button class="augment-performance-row ranked" data-action="open-augment" data-augment-id="${row.augment.id}">
+                  <span class="augment-rank">${String(index + 1).padStart(2, "0")}</span>
+                  ${augmentIconMarkup(row.augment)}
+                  <div class="augment-performance-copy"><strong>${escapeHtml(row.augment.name)}</strong><span>${row.picks} 次 · ${row.wins} 胜</span></div>
+                  <strong class="mono ${row.winRate >= 0.5 ? "positive" : "negative"}">${formatPercent(row.winRate, 0)}</strong>
+                </button>`
+              )
+              .join("")}
+          </div>
+        </section>
+      </div>
+
+      <div class="section-row"><div><h2>个人海克斯偏好</h2><p>每位成员最常选的海克斯</p></div></div>
+      <div class="augment-preference-grid">
+        ${preferences
+          .map(
+            (preference) => `<section class="panel augment-preference-card">
+              <div class="profile-top">
+                ${avatarMarkup(preference.player)}
+                <div><strong>${escapeHtml(preference.player.gameName)}</strong><span>${preference.games} 局 · ${preference.choices} 次选择</span></div>
+              </div>
+              <div class="augment-preference-list">
+                ${preference.favorites
+                  .map(
+                    (favorite) => `<button class="augment-preference-row" data-action="open-augment" data-augment-id="${favorite.augment.id}">
+                      ${augmentIconMarkup(favorite.augment)}
+                      <div><strong>${escapeHtml(favorite.augment.name)}</strong><span>${favorite.picks} 次 · 胜率 ${formatPercent(favorite.winRate, 0)}</span></div>
+                      ${icon("chevron")}
+                    </button>`
+                  )
+                  .join("")}
+              </div>
+            </section>`
+          )
+          .join("")}
+      </div>
+    `;
+  }
+
   function renderScoring() {
     const stats = groupPlayerStats();
     return `
@@ -1174,6 +1545,136 @@
         }).join("") : `<div class="empty-state" style="min-height:100px"><span>本局没有可生成的转账。</span></div>`}</div>
       </div>
       <div class="modal-footer"><span class="muted small" style="margin-right:auto">${escapeHtml(match.gameMode)} · ${escapeHtml(match.gameVersion || "")}</span><button class="secondary-button" data-action="export-match-csv" data-match-id="${escapeHtml(match.id)}">${icon("download")}导出本局</button><button class="primary-button" data-action="close-modal">${icon("check")}知道了</button></div>
+    `);
+  }
+
+  function openAugmentModal(augmentId) {
+    const id = Number(augmentId);
+    const augment = augmentMeta(id);
+    const entries = trackedAugmentEntries().filter((entry) =>
+      entry.augmentIds.includes(id)
+    );
+    if (!entries.length) return;
+
+    const wins = entries.filter((entry) => entry.win).length;
+    const winRate = wins / entries.length;
+    const playerRows = state.players
+      .map((player) => {
+        const playerEntries = entries.filter(
+          (entry) => entry.player.id === player.id
+        );
+        return {
+          player,
+          picks: playerEntries.length,
+          wins: playerEntries.filter((entry) => entry.win).length,
+        };
+      })
+      .filter((row) => row.picks > 0)
+      .sort((a, b) => b.picks - a.picks || b.wins - a.wins);
+
+    const partnerStats = new Map();
+    for (const entry of entries) {
+      for (const partnerId of entry.augmentIds) {
+        if (partnerId === id) continue;
+        const row = partnerStats.get(partnerId) || {
+          augment: augmentMeta(partnerId),
+          picks: 0,
+          wins: 0,
+        };
+        row.picks += 1;
+        if (entry.win) row.wins += 1;
+        partnerStats.set(partnerId, row);
+      }
+    }
+    const partners = [...partnerStats.values()]
+      .map((row) => ({
+        ...row,
+        winRate: row.picks ? row.wins / row.picks : 0,
+      }))
+      .sort(
+        (a, b) =>
+          b.picks - a.picks ||
+          b.winRate - a.winRate ||
+          a.augment.name.localeCompare(b.augment.name, "zh-CN")
+      )
+      .slice(0, 6);
+    const rarity = augmentRarityInfo(augment.rarity);
+    const playerByIdMap = new Map(state.players.map((player) => [player.id, player]));
+
+    openModal(`
+      <div class="modal-header">
+        <h2>海克斯详情</h2>
+        <button class="icon-button small" data-action="close-modal" aria-label="关闭">${icon("close")}</button>
+      </div>
+      <div class="augment-modal-hero">
+        ${augmentIconMarkup(augment, "hero")}
+        <div class="augment-modal-title">
+          <div class="eyebrow">AUGMENT ${augment.id}</div>
+          <h2>${escapeHtml(augment.name)}</h2>
+          <div class="augment-modal-tags">
+            <span class="tag ${rarity.tone}">${rarity.label}</span>
+            ${(augment.tags || []).map((tag) => `<span class="tag">${escapeHtml(augmentTagLabel(tag))}</span>`).join("")}
+          </div>
+        </div>
+        <div class="augment-modal-kpis">
+          <div><strong>${entries.length}</strong><span>选取次数</span></div>
+          <div><strong class="${winRate >= 0.5 ? "positive" : "negative"}">${formatPercent(winRate, 0)}</strong><span>胜率</span></div>
+          <div><strong>${playerRows.length}</strong><span>使用成员</span></div>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="two-columns">
+          <section>
+            <div class="section-row" style="margin-top:0"><div><h2>成员使用情况</h2><p>选到该海克斯的次数与胜率</p></div></div>
+            <div class="augment-modal-player-list">
+              ${playerRows
+                .map(
+                  (row) => `<button class="augment-modal-player-row" data-action="open-player" data-player-id="${escapeHtml(row.player.id)}">
+                    ${avatarMarkup(row.player)}
+                    <div><strong>${escapeHtml(row.player.gameName)}</strong><span>${row.picks} 次 · ${row.wins} 胜 · ${formatPercent(row.wins / row.picks, 0)}</span></div>
+                    ${icon("chevron")}
+                  </button>`
+                )
+                .join("")}
+            </div>
+          </section>
+          <section>
+            <div class="section-row" style="margin-top:0"><div><h2>常见搭档</h2><p>与哪些海克斯一起出现最多</p></div></div>
+            <div class="augment-modal-player-list">
+              ${partners
+                .map(
+                  (partner) => `<button class="augment-modal-player-row" data-action="open-augment" data-augment-id="${partner.augment.id}">
+                    ${augmentIconMarkup(partner.augment)}
+                    <div><strong>${escapeHtml(partner.augment.name)}</strong><span>${partner.picks} 次 · 胜率 ${formatPercent(partner.winRate, 0)}</span></div>
+                    ${icon("chevron")}
+                  </button>`
+                )
+                .join("")}
+            </div>
+          </section>
+        </div>
+        <div class="section-row"><div><h2>最近选取</h2><p>最近八次拿到该海克斯的记录</p></div></div>
+        <div class="table-shell">
+          <table class="data-table">
+            <thead><tr><th>时间</th><th>成员</th><th>英雄</th><th>结果</th><th class="text-right">伤害</th></tr></thead>
+            <tbody>${entries
+              .slice()
+              .sort((a, b) => b.match.gameCreation - a.match.gameCreation)
+              .slice(0, 8)
+              .map(
+                (entry) => `<tr class="clickable-row" data-action="open-match" data-match-id="${escapeHtml(entry.match.id)}">
+                  <td class="mono">${formatDate(entry.match.gameCreation, true)}</td>
+                  <td>${playerCell(playerByIdMap.get(entry.player.id) || entry.player, entry.player.roleLabel)}</td>
+                  <td><div class="champion-line">${championMarkup(entry.player)}</div></td>
+                  <td>${resultBadge(entry.match, true)}</td>
+                  <td class="text-right mono">${formatInt(entry.player.damage)}</td>
+                </tr>`
+              )
+              .join("")}</tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer"><span class="muted small" style="margin-right:auto">数据来自 ${entries.length} 条真实选择记录</span><button class="primary-button" data-action="close-modal">${icon("check")}完成</button></div>
     `);
   }
 
@@ -1589,6 +2090,11 @@
     const action = actionEl.dataset.action;
     if (action === "open-match") openMatchModal(actionEl.dataset.matchId);
     if (action === "open-player") openPlayerModal(actionEl.dataset.playerId);
+    if (action === "open-augment") openAugmentModal(actionEl.dataset.augmentId);
+    if (action === "augment-rarity") {
+      ui.augmentRarity = actionEl.dataset.rarity || "all";
+      render();
+    }
     if (action === "close-modal") closeModal();
     if (action === "add-player") openAddPlayerModal();
     if (action === "export-json") exportJson();
