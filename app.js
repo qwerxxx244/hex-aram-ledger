@@ -5,6 +5,15 @@
   const AUGMENT_BY_ID = new Map(
     AUGMENT_LIST.map((augment) => [Number(augment.id), augment])
   );
+  const BOMB_NAME_IDS = new Set([
+    "ARAM_DiveBomber",
+    "ARAM_ClownCollege",
+    "FishBait",
+  ]);
+  const BOMB_AUGMENTS = AUGMENT_LIST.filter((augment) =>
+    BOMB_NAME_IDS.has(augment.nameId)
+  );
+  const BOMB_AUGMENT_IDS = new Set(BOMB_AUGMENTS.map((augment) => augment.id));
   const STORAGE_KEY = "hex-aram-ledger:v3";
   const THEME_KEY = "hex-aram-ledger-theme";
   const PLAYER_COLORS = ["#5ed6a7", "#77b7f0", "#f0c665", "#ff8a72", "#bf9cf4", "#66d9d5"];
@@ -1069,6 +1078,75 @@
       .sort((a, b) => b.games - a.games);
   }
 
+  function bombPlayerStats(entries) {
+    const analyses = analysisMap();
+    const players = new Map();
+
+    for (const entry of entries) {
+      const bombAugments = entry.augments.filter((augment) =>
+        BOMB_AUGMENT_IDS.has(augment.id)
+      );
+      if (!bombAugments.length) continue;
+
+      const analysis = analyses.get(entry.match.id);
+      const playerAnalysis = analysis?.players.find(
+        (player) => player.id === entry.player.id
+      );
+      const row = players.get(entry.player.id) || {
+        player: state.players.find(
+          (player) => player.id === entry.player.id
+        ) || entry.player,
+        games: 0,
+        picks: 0,
+        wins: 0,
+        pressureTotal: 0,
+        damageTotal: 0,
+        dpmTotal: 0,
+        augmentCounts: new Map(),
+      };
+      row.games += 1;
+      row.picks += bombAugments.length;
+      row.wins += entry.win ? 1 : 0;
+      row.pressureTotal += playerAnalysis?.components?.pressure || 0;
+      row.damageTotal += entry.player.damage || 0;
+      row.dpmTotal += playerAnalysis?.dpm || 0;
+      for (const augment of bombAugments) {
+        row.augmentCounts.set(
+          augment.id,
+          (row.augmentCounts.get(augment.id) || 0) + 1
+        );
+      }
+      players.set(entry.player.id, row);
+    }
+
+    return [...players.values()]
+      .map((row) => {
+        const avgPressure = row.pressureTotal / row.games;
+        const smoothedWinRate = (row.wins + 1) / (row.games + 2);
+        return {
+          ...row,
+          avgPressure,
+          avgDamage: row.damageTotal / row.games,
+          avgDpm: row.dpmTotal / row.games,
+          rawWinRate: row.wins / row.games,
+          smoothedWinRate,
+          bombScore: avgPressure * 0.7 + smoothedWinRate * 100 * 0.3,
+          favoriteAugments: [...row.augmentCounts.entries()]
+            .sort((a, b) => b[1] - a[1])
+            .map(([augmentId, count]) => ({
+              augment: augmentMeta(augmentId),
+              count,
+            })),
+        };
+      })
+      .sort(
+        (a, b) =>
+          b.bombScore - a.bombScore ||
+          b.avgDpm - a.avgDpm ||
+          b.picks - a.picks
+      );
+  }
+
   function renderFun() {
     const entries = trackedAugmentEntries();
     if (!entries.length) {
@@ -1133,6 +1211,7 @@
       )
       .slice(0, 8);
     const preferences = personalAugmentPreferences(entries);
+    const bombRows = bombPlayerStats(entries);
     const maxPrismaticPicks = Math.max(
       ...prismaticStats.map((row) => row.picks),
       1
@@ -1148,6 +1227,62 @@
           <span><strong>${totalPicks}</strong> 次海克斯选择</span>
           <span><strong>${stats.length}</strong> 个不同海克斯</span>
           <span><strong>${averagePicks.toFixed(1)}</strong> 个 / 人 / 局</span>
+        </div>
+      </section>
+
+      <div class="section-row">
+        <div><h2>谁最会炸</h2><p>俯冲轰炸、小丑学院、鲨鱼诱饵专项榜</p></div>
+        <span class="tag flame">轰炸指数</span>
+      </div>
+      <section class="panel bomb-ranking-panel">
+        <div class="bomb-target-strip">
+          ${BOMB_AUGMENTS.map(
+            (augment) => `<button class="bomb-target" data-action="open-augment" data-augment-id="${augment.id}">
+              ${augmentIconMarkup(augment, "large")}
+              <div><strong>${escapeHtml(augment.name)}</strong><span>${augmentRarityInfo(augment.rarity).label}</span></div>
+            </button>`
+          ).join("")}
+          <div class="bomb-formula">
+            <strong>轰炸指数</strong>
+            <span>70% 同局相对输出 + 30% 小样本修正胜率</span>
+          </div>
+        </div>
+        <div class="bomb-ranking-list">
+          ${bombRows
+            .map(
+              (row, index) => `<button class="bomb-rank-row" data-action="open-player" data-player-id="${escapeHtml(
+                row.player.id
+              )}">
+                <span class="bomb-rank ${index === 0 ? "winner" : ""}">${String(index + 1).padStart(2, "0")}</span>
+                ${playerCell(row.player, index === 0 ? "轰炸王" : `${row.games} 局触发`)}
+                <div class="bomb-augment-stack">
+                  ${row.favoriteAugments
+                    .slice(0, 3)
+                    .map(
+                      (favorite) => `<span class="bomb-augment-pill">${augmentIconMarkup(favorite.augment)}<span>${escapeHtml(favorite.augment.name)} ×${favorite.count}</span></span>`
+                    )
+                    .join("")}
+                </div>
+                <div class="bomb-metric"><strong>${row.picks}</strong><span>次数</span></div>
+                <div class="bomb-metric"><strong>${row.wins}-${row.games - row.wins}</strong><span>胜-负</span></div>
+                <div class="bomb-metric"><strong>${formatInt(row.avgDpm)}</strong><span>平均 DPM</span></div>
+                <div class="bomb-metric"><strong>${row.avgPressure.toFixed(0)}</strong><span>输出百分位</span></div>
+                <div class="bomb-score-box">
+                  <strong>${row.bombScore.toFixed(1)}</strong>
+                  <span>轰炸指数</span>
+                  <div class="bomb-score-bar"><span style="width:${row.bombScore}%"></span></div>
+                </div>
+                ${icon("chevron")}
+              </button>`
+            )
+            .join("")}
+        </div>
+        <div class="panel-footer">
+          <span>当前只有 ${bombRows.reduce(
+            (sum, row) => sum + row.games,
+            0
+          )} 条目标海克斯记录，排名会随后续对局自动更新。</span>
+          <span class="tag ${bombRows.length ? "flame" : ""}">${BOMB_AUGMENTS.length} 个海克斯</span>
         </div>
       </section>
 
