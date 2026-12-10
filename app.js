@@ -1,0 +1,1696 @@
+(() => {
+  const Core = window.HexCore;
+  const RAW = window.LCU_DATA;
+  const STORAGE_KEY = "hex-aram-ledger:v3";
+  const THEME_KEY = "hex-aram-ledger-theme";
+  const PLAYER_COLORS = ["#5ed6a7", "#77b7f0", "#f0c665", "#ff8a72", "#bf9cf4", "#66d9d5"];
+  const VIEW_META = {
+    overview: ["战局总览", "总览"],
+    matches: ["对局记录", "对局"],
+    ledger: ["红包流水", "流水"],
+    daily: ["每日收支", "每日"],
+    scoring: ["评分标准", "评分"],
+    players: ["成员档案", "成员"],
+    settings: ["设置与数据", "设置"],
+  };
+
+  const ui = {
+    view: "overview",
+    matchSearch: "",
+    matchPlayer: "all",
+    ledgerPlayer: "all",
+    dailyDate: "",
+  };
+
+  let state = loadState();
+  let toastTimer = 0;
+
+  const els = {
+    viewRoot: document.getElementById("view-root"),
+    modalRoot: document.getElementById("modal-root"),
+    fileInput: document.getElementById("file-input"),
+    toast: document.getElementById("toast"),
+    pageTitle: document.getElementById("page-title"),
+    navMatchCount: document.getElementById("nav-match-count"),
+    accountName: document.getElementById("account-name"),
+    accountTag: document.getElementById("account-tag"),
+    accountAvatar: document.getElementById("account-avatar"),
+    syncLabel: document.getElementById("sidebar-sync-label"),
+    themeToggle: document.getElementById("theme-toggle"),
+  };
+
+  function createInitialState() {
+    const settings = { ...Core.DEFAULT_SETTINGS };
+    const account = RAW?.source?.account || {};
+    const players = (RAW?.group || []).map((player, index) => ({
+      ...player,
+      color: PLAYER_COLORS[index % PLAYER_COLORS.length],
+    }));
+    const matches = (RAW?.matches || []).map((match) => ({
+      ...match,
+      settlement: Core.settleMatch(match, settings),
+    }));
+
+    return {
+      version: 3,
+      account,
+      source: RAW?.source || {},
+      players,
+      matches,
+      settings,
+      lastSyncedAt: RAW?.source?.scrapedAt || new Date().toISOString(),
+    };
+  }
+
+  function loadState() {
+    const initial = createInitialState();
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    } catch {
+      saved = null;
+    }
+    if (!saved || !Array.isArray(saved.matches) || !Array.isArray(saved.players)) {
+      return initial;
+    }
+
+    const settings = { ...Core.DEFAULT_SETTINGS, ...(saved.settings || {}) };
+    const playerById = new Map(saved.players.map((player) => [player.id, player]));
+    initial.players.forEach((player, index) => {
+      const existing = playerById.get(player.id);
+      playerById.set(player.id, {
+        ...player,
+        ...existing,
+        color: existing?.color || player.color || PLAYER_COLORS[index % PLAYER_COLORS.length],
+      });
+    });
+
+    const existingIds = new Set(saved.matches.map((match) => String(match.id)));
+    const mergedMatches = saved.matches.map((match) => ({
+      ...match,
+      settlement:
+        match.settlement?.config?.teamTransfer
+          ? match.settlement
+          : Core.settleMatch(match, settings),
+    }));
+
+    for (const rawMatch of initial.matches) {
+      if (existingIds.has(String(rawMatch.id))) continue;
+      mergedMatches.push({
+        ...rawMatch,
+        settlement: Core.settleMatch(rawMatch, settings),
+      });
+    }
+
+    return {
+      ...initial,
+      ...saved,
+      account: { ...initial.account, ...(saved.account || {}) },
+      source: initial.source,
+      players: [...playerById.values()],
+      matches: mergedMatches.sort((a, b) => b.gameCreation - a.gameCreation),
+      settings,
+      lastSyncedAt: initial.lastSyncedAt,
+    };
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      showToast("本地存储不可用，本次修改只在当前页面生效");
+    }
+  }
+
+  function escapeHtml(value) {
+    return String(value ?? "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#039;");
+  }
+
+  function icon(name, className = "") {
+    return `<svg class="icon ${className}" aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
+  }
+
+  function formatInt(value) {
+    return new Intl.NumberFormat("zh-CN", {
+      maximumFractionDigits: 0,
+    }).format(Number(value) || 0);
+  }
+
+  function formatMoney(value, signed = false) {
+    const number = Number(value) || 0;
+    const prefix = signed && number > 0 ? "+" : number < 0 ? "-" : "";
+    return `${prefix}¥${Math.abs(number).toFixed(2)}`;
+  }
+
+  function formatPercent(value, digits = 0) {
+    return `${((Number(value) || 0) * 100).toFixed(digits)}%`;
+  }
+
+  function formatDuration(seconds) {
+    const minutes = Math.floor((Number(seconds) || 0) / 60);
+    const remainder = Math.round((Number(seconds) || 0) % 60);
+    return `${minutes}:${String(remainder).padStart(2, "0")}`;
+  }
+
+  function formatDate(value, compact = false) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "未知时间";
+    if (compact) {
+      return new Intl.DateTimeFormat("zh-CN", {
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).format(date);
+    }
+    return new Intl.DateTimeFormat("zh-CN", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(date);
+  }
+
+  function localDateKey(value) {
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    return [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0"),
+    ].join("-");
+  }
+
+  function dateFromKey(key) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key || ""));
+    if (!match) return null;
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  }
+
+  function shiftDateKey(key, offset) {
+    const date = dateFromKey(key) || new Date();
+    date.setDate(date.getDate() + offset);
+    return localDateKey(date);
+  }
+
+  function formatDateKeyLabel(key, withWeekday = false) {
+    const date = dateFromKey(key);
+    if (!date) return "未知日期";
+    return new Intl.DateTimeFormat("zh-CN", {
+      year: withWeekday ? "numeric" : undefined,
+      month: "long",
+      day: "numeric",
+      weekday: withWeekday ? "short" : undefined,
+    }).format(date);
+  }
+
+  function dailySettlementGroups() {
+    const groups = new Map();
+    for (const match of state.matches) {
+      if (match.settlement?.status !== "settled") continue;
+      const key = localDateKey(match.gameCreation);
+      if (!key) continue;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(match);
+    }
+    for (const matches of groups.values()) {
+      matches.sort((a, b) => b.gameCreation - a.gameCreation);
+    }
+    return groups;
+  }
+
+  function initials(name) {
+    const value = String(name || "?").trim();
+    if (/^[\u3400-\u9fff]/.test(value)) return value.slice(0, 1);
+    return value.slice(0, 2).toUpperCase();
+  }
+
+  function makeId(prefix = "local") {
+    const random =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    return `${prefix}-${random}`;
+  }
+
+  function playerById(id) {
+    return state.players.find((player) => player.id === id);
+  }
+
+  function trackedPlayers(match) {
+    return match.players.filter((player) => player.tracked);
+  }
+
+  function groupPlayerStats() {
+    const ratedMatches = state.matches.filter(
+      (match) => trackedPlayers(match).length === 5
+    );
+    return Core.buildPlayerStats(state.players, ratedMatches);
+  }
+
+  function analysisMap() {
+    return new Map(
+      state.matches.map((match) => [match.id, Core.analyzeMatch(match)])
+    );
+  }
+
+  function getTier(rating) {
+    if (rating >= 80) return { label: "S", tone: "gold" };
+    if (rating >= 70) return { label: "A", tone: "gold" };
+    if (rating >= 60) return { label: "B+", tone: "good" };
+    if (rating >= 50) return { label: "B", tone: "blue" };
+    if (rating >= 40) return { label: "C+", tone: "" };
+    return { label: "C", tone: "" };
+  }
+
+  function avatarMarkup(player, extraClass = "") {
+    return `<span class="player-avatar ${extraClass}" style="color:${escapeHtml(
+      player?.color || "#c4ccc6"
+    )}">${escapeHtml(initials(player?.gameName || player?.name))}</span>`;
+  }
+
+  function playerCell(player, subtitle = "") {
+    return `<div class="player-cell">
+      ${avatarMarkup(player)}
+      <div class="player-cell-text">
+        <strong>${escapeHtml(player?.gameName || "未知玩家")}</strong>
+        <span>${escapeHtml(subtitle || (player?.tagLine ? `#${player.tagLine}` : "本地成员"))}</span>
+      </div>
+    </div>`;
+  }
+
+  function championMarkup(player, large = false) {
+    const source = player.championPortrait
+      ? `<img class="champion-icon${large ? " large" : ""}" src="${escapeHtml(
+          player.championPortrait
+        )}" alt="" loading="lazy" />`
+      : `<span class="champion-placeholder">${escapeHtml(
+          initials(player.championName || "?")
+        )}</span>`;
+    return `${source}<span>${escapeHtml(player.championName || "未知英雄")}</span>`;
+  }
+
+  function championIconMarkup(player) {
+    if (player.championPortrait) {
+      return `<img class="champion-icon" src="${escapeHtml(
+        player.championPortrait
+      )}" alt="${escapeHtml(player.championName || "英雄")}" loading="lazy" />`;
+    }
+    return `<span class="champion-placeholder">${escapeHtml(
+      initials(player.championName || "?")
+    )}</span>`;
+  }
+
+  function resultBadge(match, compact = false) {
+    const win = match.trackedTeamId === match.winningTeamId;
+    return `<span class="tag ${win ? "good" : "bad"}">${win ? (compact ? "胜" : "本队胜") : compact ? "负" : "本队负"}</span>`;
+  }
+
+  function formTrend(form) {
+    if (form > 1.5) {
+      return `<span class="trend positive">${icon("arrow-up")}${form.toFixed(1)}</span>`;
+    }
+    if (form < -1.5) {
+      return `<span class="trend negative">${icon("arrow-down")}${Math.abs(form).toFixed(1)}</span>`;
+    }
+    return `<span class="trend muted">持平</span>`;
+  }
+
+  function render() {
+    updateChrome();
+    if (ui.view === "overview") els.viewRoot.innerHTML = renderOverview();
+    if (ui.view === "matches") els.viewRoot.innerHTML = renderMatches();
+    if (ui.view === "ledger") els.viewRoot.innerHTML = renderLedger();
+    if (ui.view === "daily") els.viewRoot.innerHTML = renderDaily();
+    if (ui.view === "scoring") els.viewRoot.innerHTML = renderScoring();
+    if (ui.view === "players") els.viewRoot.innerHTML = renderPlayers();
+    if (ui.view === "settings") els.viewRoot.innerHTML = renderSettings();
+  }
+
+  function updateChrome() {
+    document.querySelectorAll(".nav-item").forEach((button) => {
+      button.classList.toggle("active", button.dataset.view === ui.view);
+    });
+    els.pageTitle.textContent = VIEW_META[ui.view]?.[0] || "海斗红包局";
+    els.navMatchCount.textContent = String(state.matches.length);
+    els.accountName.textContent = state.account.gameName || "本地玩家";
+    els.accountTag.textContent = state.account.tagLine ? `#${state.account.tagLine}` : "";
+    els.accountAvatar.textContent = initials(state.account.gameName || "T");
+    els.syncLabel.textContent = `${state.matches.length} 局已同步`;
+  }
+
+  function renderOverview() {
+    const stats = groupPlayerStats();
+    const currentAccountPlayer = state.players.find(
+      (player) => player.id === state.account.puuid
+    );
+    const totalFlow = state.matches.reduce(
+      (sum, match) => sum + (match.settlement?.totalFlow || 0),
+      0
+    );
+    const settledMatches = state.matches.filter(
+      (match) => match.settlement?.status === "settled"
+    ).length;
+    const currentStats = stats.find(
+      (player) => player.id === state.account.puuid
+    );
+    const winCount = currentStats
+      ? Math.round(currentStats.stats.winRate * currentStats.stats.games)
+      : 0;
+    const currentGames = currentStats?.stats.games || 0;
+    const topPlayer = stats[0];
+    const topNet = [...stats].sort((a, b) => b.stats.net - a.stats.net);
+    const maxNet = Math.max(...topNet.map((player) => Math.abs(player.stats.net)), 1);
+    const latestMatch = state.matches[0];
+    const latestAnalysis = latestMatch ? Core.analyzeMatch(latestMatch) : null;
+    const oldest = state.matches.at(-1);
+
+    return `
+      <div class="kpi-grid">
+        <article class="kpi-card">
+          <div class="kpi-card-head"><span>海斗对局</span><span class="kpi-icon">${icon("swords")}</span></div>
+          <div class="kpi-value">${state.matches.length}<small>局</small></div>
+          <div class="kpi-note">${settledMatches} 局五人红包局 · ${formatDate(oldest?.gameCreation, true)} 至 ${formatDate(latestMatch?.gameCreation, true)}</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-card-head"><span>红包总流水</span><span class="kpi-icon gold">${icon("wallet")}</span></div>
+          <div class="kpi-value money-highlight">${formatMoney(totalFlow)}</div>
+          <div class="kpi-note">最低队向最高队支付 ${formatMoney(state.settings.teamTransfer)}</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-card-head"><span>组内第一</span><span class="kpi-icon blue">${icon("trophy")}</span></div>
+          <div class="kpi-value">${topPlayer ? topPlayer.stats.rating.toFixed(1) : "--"}<small>${topPlayer ? escapeHtml(topPlayer.gameName) : ""}</small></div>
+          <div class="kpi-note">${topPlayer ? `${getTier(topPlayer.stats.rating).label} 级 · ${topPlayer.stats.games} 局样本` : "等待对局数据"}</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-card-head"><span>车队胜率</span><span class="kpi-icon coral">${icon("target")}</span></div>
+          <div class="kpi-value">${formatPercent(currentGames ? winCount / currentGames : 0, 1)}</div>
+          <div class="kpi-note">${winCount} 胜 / ${currentGames} 局</div>
+        </article>
+      </div>
+
+      <div class="dashboard-grid">
+        <div>
+          <section class="panel">
+            <div class="panel-header">
+              <div class="panel-title">
+                <h2>玩家实力榜</h2>
+                <p>组内相对评分，非全服战力</p>
+              </div>
+              <button class="text-button" data-view="scoring">查看算法 ${icon("chevron")}</button>
+            </div>
+            <div class="ranking-list">
+              ${stats.map((player, index) => renderRankRow(player, index, stats.length)).join("")}
+            </div>
+          </section>
+
+          <div class="section-row">
+            <div><h2>最近对局</h2><p>最新六局的伤害王、MVP 与流水</p></div>
+            <button class="text-button" data-view="matches">全部对局 ${icon("chevron")}</button>
+          </div>
+          <section class="panel">
+            <div class="table-shell">
+              <table class="data-table">
+                <thead><tr><th>时间</th><th>结果</th><th>成员</th><th>伤害王</th><th>评分第一</th><th class="text-right">红包流水</th><th></th></tr></thead>
+                <tbody>
+                  ${state.matches.slice(0, 6).map((match) => renderRecentMatchRow(match)).join("")}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <aside>
+          <section class="panel">
+            <div class="panel-header">
+              <div class="panel-title"><h2>红包总账</h2><p>正数为收，负数为付</p></div>
+              <span class="tag ${totalFlow > 0 ? "gold" : ""}">${state.matches.length} 局累计</span>
+            </div>
+            <div class="net-summary-list">
+              ${topNet
+                .map((player) => {
+                  const width = (Math.abs(player.stats.net) / maxNet) * 50;
+                  return `<div class="net-row">
+                    <div class="net-player">${avatarMarkup(player)}<strong>${escapeHtml(player.gameName)}</strong></div>
+                    <div class="net-track"><div class="net-bar-wrap"><span class="net-bar ${
+                      player.stats.net >= 0 ? "positive" : "negative"
+                    }" style="width:${width}%"></span></div></div>
+                    <div class="net-value ${player.stats.net > 0 ? "positive" : player.stats.net < 0 ? "negative" : ""}">${formatMoney(player.stats.net, true)}</div>
+                  </div>`;
+                })
+                .join("")}
+            </div>
+            <div class="panel-footer">
+              <span>${currentAccountPlayer ? `你的净额 ${formatMoney(currentStats?.stats.net, true)}` : "队内累计"}</span>
+              <button class="text-button" data-view="ledger">打开流水 ${icon("chevron")}</button>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <div class="panel-title"><h2>最近一局</h2><p>${formatDate(latestMatch?.gameCreation)}</p></div>
+              ${latestMatch ? resultBadge(latestMatch) : ""}
+            </div>
+            ${
+              latestMatch
+                ? `<div class="panel-body">
+                    <div class="detail-title" style="margin-bottom:14px">
+                      <h2 style="font-size:17px">${escapeHtml(latestAnalysis?.winner?.gameName || "无数据")} 拿下本局评分第一</h2>
+                      <div class="detail-meta">
+                        <span>${icon("clock")}${formatDuration(latestMatch.durationSeconds)}</span>
+                        <span>${icon("target")}${trackedPlayers(latestMatch).length} 人结算</span>
+                        <span>${icon("wallet")}${latestMatch.settlement?.status === "settled" ? formatMoney(latestMatch.settlement.totalFlow) : "未纳入红包"}</span>
+                      </div>
+                    </div>
+                    <div class="champion-line">
+                      ${championMarkup(latestAnalysis?.winner || {}, true)}
+                    </div>
+                    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px">
+                      <div class="score-part"><span>评分第一</span><strong>${(latestAnalysis?.winner?.score || 0).toFixed(1)}</strong></div>
+                      <div class="score-part"><span>伤害第一</span><strong>${formatInt(latestAnalysis?.damageKing?.damage || 0)}</strong></div>
+                    </div>
+                    <button class="secondary-button" style="width:100%;margin-top:12px" data-action="open-match" data-match-id="${escapeHtml(latestMatch.id)}">查看结算明细 ${icon("chevron")}</button>
+                  </div>`
+                : `<div class="empty-state"><strong>还没有对局</strong><span>从客户端同步或补录一局后开始分析。</span></div>`
+            }
+          </section>
+
+          <div class="info-strip">
+            ${icon("info")}
+            <span>伤害决定红包，实力评分还会看参团、生存、承压和资源效率。单项最高不等于实力最高。</span>
+          </div>
+        </aside>
+      </div>
+    `;
+  }
+
+  function renderRankRow(player, index, total) {
+    const tier = getTier(player.stats.rating);
+    const bestEntry = player.stats.entries[0];
+    const mainRole = bestEntry?.player.roleLabel || "综合";
+    return `<button class="rank-row" data-action="open-player" data-player-id="${escapeHtml(player.id)}">
+      <span class="rank-no">${String(index + 1).padStart(2, "0")}</span>
+      ${playerCell(player, `${player.stats.games} 局 · ${mainRole}`)}
+      <div class="rating-cell">
+        <strong class="rating-number">${player.stats.rating.toFixed(1)}</strong>
+        <div>
+          <span class="tag ${tier.tone}">${tier.label}</span>
+          <div class="rating-bar" style="margin-top:5px"><span style="width:${Core.clamp(
+            player.stats.rating,
+            0,
+            100
+          )}%"></span></div>
+        </div>
+      </div>
+      <div class="metric-cell"><strong>${formatInt(player.stats.avgDamage)}</strong><span>场均伤害</span></div>
+      <div class="money-cell ${player.stats.net > 0 ? "positive" : player.stats.net < 0 ? "negative" : ""}">${formatMoney(player.stats.net, true)}<div class="small muted">净收支</div></div>
+      <span class="rank-arrow">${icon("chevron")}</span>
+    </button>`;
+  }
+
+  function renderRecentMatchRow(match) {
+    const analysis = Core.analyzeMatch(match);
+    const winners = analysis.players
+      .slice()
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3);
+    return `<tr class="clickable-row" data-action="open-match" data-match-id="${escapeHtml(match.id)}">
+      <td class="mono">${formatDate(match.gameCreation, true)}</td>
+      <td>${resultBadge(match, true)}</td>
+      <td><div style="display:flex;gap:4px">${trackedPlayers(match)
+        .slice(0, 5)
+        .map((player) => avatarMarkup(player, "table-avatar"))
+        .join("")}</div></td>
+      <td><div class="champion-line">${championMarkup(analysis.damageKing || {}, false)}</div><span class="small muted">${formatInt(analysis.damageKing?.damage || 0)} 伤害</span></td>
+      <td><span class="tag blue">${escapeHtml(winners[0]?.gameName || "无")}</span></td>
+      <td class="text-right mono ${match.settlement?.status === "settled" ? "money-highlight" : "muted"}">${match.settlement?.status === "settled" ? formatMoney(match.settlement.totalFlow) : "未结算"}</td>
+      <td class="text-right muted">${icon("chevron")}</td>
+    </tr>`;
+  }
+
+  function filteredMatches() {
+    const search = ui.matchSearch.trim().toLowerCase();
+    return state.matches.filter((match) => {
+      const tracked = trackedPlayers(match);
+      if (ui.matchPlayer !== "all" && !tracked.some((player) => player.id === ui.matchPlayer)) {
+        return false;
+      }
+      if (!search) return true;
+      return [match.id, ...tracked.flatMap((player) => [player.gameName, player.championName])]
+        .join(" ")
+        .toLowerCase()
+        .includes(search);
+    });
+  }
+
+  function renderMatches() {
+    const matches = filteredMatches();
+    return `
+      <div class="section-row" style="margin-top:0">
+        <div><h2>全部海斗对局</h2><p>从 ${formatDate(state.matches.at(-1)?.gameCreation)} 到现在</p></div>
+        <span class="tag blue">${state.matches.length} 局</span>
+      </div>
+      <div class="filters">
+        <div class="search-box">${icon("target")}<input id="match-search" type="search" placeholder="搜索玩家或英雄" value="${escapeHtml(ui.matchSearch)}" /></div>
+        <div class="field"><div class="select-wrap"><select id="match-player-filter">
+          <option value="all">全部成员</option>
+          ${state.players.map((player) => `<option value="${escapeHtml(player.id)}"${ui.matchPlayer === player.id ? " selected" : ""}>${escapeHtml(player.gameName)}</option>`).join("")}
+        </select></div></div>
+        <div class="field" style="margin-left:auto;color:var(--muted);font-size:10px;align-self:center">${matches.length} 条结果</div>
+      </div>
+      <section class="panel">
+        <div class="table-shell">
+          <table class="data-table">
+            <thead><tr><th>时间</th><th>结果</th><th>阵容</th><th>伤害王</th><th>评分第一</th><th class="text-right">总伤害</th><th class="text-right">流水</th><th></th></tr></thead>
+            <tbody id="matches-table-body">${renderMatchTableRows(matches)}</tbody>
+          </table>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderMatchTableRows(matches) {
+    if (!matches.length) {
+      return `<tr><td colspan="8"><div class="empty-state"><div class="empty-icon">${icon(
+        "target"
+      )}</div><strong>没有匹配的对局</strong><span>换一个玩家或关键词试试。</span></div></td></tr>`;
+    }
+    return matches
+      .map((match) => {
+        const tracked = trackedPlayers(match);
+        const analysis = Core.analyzeMatch(match);
+        const totalDamage = tracked.reduce((sum, player) => sum + player.damage, 0);
+        return `<tr class="clickable-row" data-action="open-match" data-match-id="${escapeHtml(match.id)}">
+          <td><strong class="mono">${formatDate(match.gameCreation, true)}</strong><div class="small muted">${formatDuration(match.durationSeconds)}</div></td>
+          <td>${resultBadge(match, true)}</td>
+          <td><div style="display:flex;gap:5px">${tracked
+            .map((player) => championIconMarkup(player))
+            .join("")}</div><div class="small muted" style="margin-top:3px">${tracked.length} 人</div></td>
+          <td><span class="tag gold">${escapeHtml(analysis.damageKing?.gameName || "无")}</span><div class="small muted">${formatInt(analysis.damageKing?.damage || 0)}</div></td>
+          <td><span class="tag blue">${escapeHtml(analysis.winner?.gameName || "无")}</span><div class="small muted">${(analysis.winner?.score || 0).toFixed(1)} 分</div></td>
+          <td class="text-right mono">${formatInt(totalDamage)}</td>
+          <td class="text-right mono ${match.settlement?.status === "settled" ? "money-highlight" : "muted"}">${match.settlement?.status === "settled" ? formatMoney(match.settlement.totalFlow) : "未结算"}</td>
+          <td class="text-right muted">${icon("chevron")}</td>
+        </tr>`;
+      })
+      .join("");
+  }
+
+  function renderLedger() {
+    const stats = groupPlayerStats();
+    const settledMatches = state.matches.filter(
+      (match) => match.settlement?.status === "settled"
+    ).length;
+    const totalFlow = state.matches.reduce(
+      (sum, match) => sum + (match.settlement?.totalFlow || 0),
+      0
+    );
+    const totalReceived = state.matches.reduce(
+      (sum, match) =>
+        sum +
+        Object.values(match.settlement?.receivedBy || {}).reduce(
+          (inner, value) => inner + value,
+          0
+        ),
+      0
+    );
+    const pairTotals = new Map();
+    for (const match of state.matches) {
+      for (const tx of match.settlement?.transactions || []) {
+        const key = `${tx.fromId}>${tx.toId}`;
+        pairTotals.set(key, (pairTotals.get(key) || 0) + tx.amount);
+      }
+    }
+    const matrixPlayers = stats.map((player) => player);
+
+    return `
+      <div class="kpi-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+        <article class="kpi-card"><div class="kpi-card-head"><span>累计流水</span><span class="kpi-icon gold">${icon("wallet")}</span></div><div class="kpi-value money-highlight">${formatMoney(totalFlow)}</div><div class="kpi-note">五人局最低队向最高队支付</div></article>
+        <article class="kpi-card"><div class="kpi-card-head"><span>累计收款</span><span class="kpi-icon">${icon("arrow-down")}</span></div><div class="kpi-value">${formatMoney(totalReceived)}</div><div class="kpi-note">所有人收到的金额合计</div></article>
+        <article class="kpi-card"><div class="kpi-card-head"><span>红包局</span><span class="kpi-icon blue">${icon("copy")}</span></div><div class="kpi-value">${settledMatches}<small>局</small></div><div class="kpi-note">三人和四人局保留战绩、不结算</div></article>
+      </div>
+
+      <div class="two-columns" style="grid-template-columns:minmax(0,1.4fr) minmax(360px,1fr)">
+        <section class="panel">
+          <div class="panel-header"><div class="panel-title"><h2>成员收支</h2><p>累计 ${settledMatches} 局五人红包局，正数为净收入</p></div><button class="secondary-button" data-action="export-ledger">${icon("download")}导出 CSV</button></div>
+          <div class="table-shell">
+            <table class="data-table">
+              <thead><tr><th>成员</th><th class="text-right">对局</th><th class="text-right">收红包</th><th class="text-right">发红包</th><th class="text-right">净额</th></tr></thead>
+              <tbody>${stats
+                .slice()
+                .sort((a, b) => b.stats.net - a.stats.net)
+                .map(
+                  (player) => `<tr>
+                    <td>${playerCell(player, `均伤 ${formatInt(player.stats.avgDamage)}`)}</td>
+                    <td class="text-right mono">${player.stats.games}</td>
+                    <td class="text-right mono positive">${formatMoney(player.stats.receipts)}</td>
+                    <td class="text-right mono negative">${formatMoney(player.stats.payments)}</td>
+                    <td class="text-right mono ${player.stats.net > 0 ? "positive" : player.stats.net < 0 ? "negative" : ""}">${formatMoney(player.stats.net, true)}</td>
+                  </tr>`
+                )
+                .join("")}</tbody>
+            </table>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-header"><div class="panel-title"><h2>转账方向</h2><p>行付款，列收款</p></div><span class="tag">累计</span></div>
+          <div class="table-shell" style="padding:12px">
+            <table class="matrix">
+              <thead><tr><th></th>${matrixPlayers.map((player) => `<th>${escapeHtml(player.gameName.slice(0, 4))}</th>`).join("")}</tr></thead>
+              <tbody>${matrixPlayers
+                .map(
+                  (row) => `<tr><th>${escapeHtml(row.gameName.slice(0, 4))}</th>${matrixPlayers
+                    .map((column) => {
+                      if (row.id === column.id) return `<td class="self-cell">-</td>`;
+                      const value = pairTotals.get(`${row.id}>${column.id}`) || 0;
+                      return value > 0
+                        ? `<td class="has-value">${value.toFixed(1)}</td>`
+                        : `<td class="zero">0</td>`;
+                    })
+                    .join("")}</tr>`
+                )
+                .join("")}</tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div class="section-row"><div><h2>对局流水</h2><p>点击任意一局查看逐笔转账</p></div></div>
+      <section class="panel">
+        <div class="table-shell">
+          <table class="data-table">
+            <thead><tr><th>时间</th><th>结果</th><th>参与成员</th><th>三队有效伤害</th><th class="text-right">本局流水</th><th></th></tr></thead>
+            <tbody>${state.matches
+              .map((match) => {
+                const sorted = trackedPlayers(match).slice().sort((a, b) => b.damage - a.damage);
+                const teamText = (match.settlement?.teams || [])
+                  .map((team) => `${team.label.replaceAll(" ", "")} ${formatInt(team.effectiveDamage)}`)
+                  .join(" / ");
+                const settled = match.settlement?.status === "settled";
+                return `<tr class="clickable-row" data-action="open-match" data-match-id="${escapeHtml(match.id)}">
+                  <td class="mono">${formatDate(match.gameCreation, true)}</td>
+                  <td>${resultBadge(match, true)}</td>
+                  <td>${sorted.map((player) => `<span class="tag" style="margin-right:3px">${escapeHtml(player.gameName.slice(0, 4))}</span>`).join("")}</td>
+                  <td class="mono small">${teamText || `<span class="muted">楼层不完整</span>`}</td>
+                  <td class="text-right mono ${settled ? "money-highlight" : "muted"}">${settled ? formatMoney(match.settlement?.totalFlow || 0) : "未结算"}</td>
+                  <td class="text-right muted">${icon("chevron")}</td>
+                </tr>`;
+              })
+              .join("")}</tbody>
+          </table>
+        </div>
+      </section>
+    `;
+  }
+
+  function dailyPlayerTotals(matches) {
+    const rows = new Map(
+      state.players.map((player) => [
+        player.id,
+        {
+          player,
+          games: 0,
+          receipts: 0,
+          payments: 0,
+          net: 0,
+        },
+      ])
+    );
+
+    for (const match of matches) {
+      const settlement = match.settlement;
+      const participantIds = new Set([
+        ...Object.keys(settlement?.receivedBy || {}),
+        ...Object.keys(settlement?.paidBy || {}),
+      ]);
+      for (const playerId of participantIds) {
+        const row = rows.get(playerId);
+        if (!row) continue;
+        const received = settlement?.receivedBy?.[playerId] || 0;
+        const paid = settlement?.paidBy?.[playerId] || 0;
+        row.games += 1;
+        row.receipts += received;
+        row.payments += paid;
+        row.net += received - paid;
+      }
+    }
+
+    return [...rows.values()]
+      .filter((row) => row.games > 0)
+      .sort(
+        (a, b) =>
+          b.net - a.net ||
+          b.receipts - a.receipts ||
+          a.player.gameName.localeCompare(b.player.gameName, "zh-CN")
+      );
+  }
+
+  function renderDaily() {
+    const groups = dailySettlementGroups();
+    const availableDates = [...groups.keys()].sort().reverse();
+    if (!ui.dailyDate) ui.dailyDate = availableDates[0] || localDateKey(new Date());
+
+    const selectedDate = ui.dailyDate;
+    const dayMatches = groups.get(selectedDate) || [];
+    const playerRows = dailyPlayerTotals(dayMatches);
+    const totalFlow = dayMatches.reduce(
+      (sum, match) => sum + (match.settlement?.totalFlow || 0),
+      0
+    );
+    const topIncome = playerRows
+      .slice()
+      .sort((a, b) => b.receipts - a.receipts)[0];
+    const topExpense = playerRows
+      .slice()
+      .sort((a, b) => b.payments - a.payments)[0];
+    const maxNet = Math.max(...playerRows.map((row) => Math.abs(row.net)), 1);
+    const maxDayFlow = Math.max(
+      ...availableDates.map((key) =>
+        groups
+          .get(key)
+          .reduce((sum, match) => sum + (match.settlement?.totalFlow || 0), 0)
+      ),
+      1
+    );
+    const latestDate = availableDates[0] || selectedDate;
+
+    return `
+      <section class="daily-toolbar panel">
+        <div class="daily-date-nav">
+          <button class="icon-button" data-action="daily-prev" aria-label="前一天" title="前一天">${icon("chevron", "flip-x")}</button>
+          <div class="daily-date-display">
+            <span>${escapeHtml(
+              selectedDate === localDateKey(new Date()) ? "今天" : "结算日期"
+            )}</span>
+            <strong>${escapeHtml(formatDateKeyLabel(selectedDate, true))}</strong>
+          </div>
+          <button class="icon-button" data-action="daily-next" aria-label="后一天" title="后一天"${selectedDate >= latestDate ? " disabled" : ""}>${icon("chevron")}</button>
+          <div class="field daily-date-field">
+            <label class="sr-only" for="daily-date-input">选择日期</label>
+            <input id="daily-date-input" type="date" value="${escapeHtml(selectedDate)}" max="${escapeHtml(latestDate)}" />
+          </div>
+          <button class="ghost-button" data-action="daily-latest"${selectedDate === latestDate ? " disabled" : ""}>最新一天</button>
+        </div>
+        <div class="daily-toolbar-meta">
+          <span class="tag ${dayMatches.length ? "good" : ""}">${dayMatches.length} 局红包局</span>
+          ${selectedDate === localDateKey(new Date()) ? `<span class="tag gold">今日</span>` : ""}
+        </div>
+      </section>
+
+      <div class="kpi-grid">
+        <article class="kpi-card">
+          <div class="kpi-card-head"><span>当日红包流水</span><span class="kpi-icon gold">${icon("wallet")}</span></div>
+          <div class="kpi-value money-highlight">${formatMoney(totalFlow)}</div>
+          <div class="kpi-note">${dayMatches.length ? "最低队向最高队的实际转账" : "当天没有五人局结算"}</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-card-head"><span>参与成员</span><span class="kpi-icon blue">${icon("users")}</span></div>
+          <div class="kpi-value">${playerRows.length}<small>人</small></div>
+          <div class="kpi-note">${dayMatches.length} 局 · 三队规则结算</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-card-head"><span>当日收入最高</span><span class="kpi-icon">${icon("arrow-down")}</span></div>
+          <div class="kpi-value daily-player-value">${escapeHtml(topIncome?.player.gameName || "--")}</div>
+          <div class="kpi-note positive">${topIncome ? `收 ${formatMoney(topIncome.receipts)}` : "暂无收入"}</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-card-head"><span>当日支出最高</span><span class="kpi-icon coral">${icon("arrow-up")}</span></div>
+          <div class="kpi-value daily-player-value">${escapeHtml(topExpense?.player.gameName || "--")}</div>
+          <div class="kpi-note negative">${topExpense ? `付 ${formatMoney(topExpense.payments)}` : "暂无支出"}</div>
+        </article>
+      </div>
+
+      <div class="daily-layout">
+        <section class="panel">
+          <div class="panel-header">
+            <div class="panel-title"><h2>成员当日收支</h2><p>同一天多局的收入、支出与净额合计</p></div>
+            <span class="tag">${escapeHtml(formatDateKeyLabel(selectedDate))}</span>
+          </div>
+          ${
+            playerRows.length
+              ? `<div class="daily-balance-list">${playerRows
+                  .map((row, index) => {
+                    const width = (Math.abs(row.net) / maxNet) * 100;
+                    return `<button class="daily-balance-row" data-action="open-player" data-player-id="${escapeHtml(
+                      row.player.id
+                    )}">
+                      <span class="rank-no">${String(index + 1).padStart(2, "0")}</span>
+                      ${playerCell(row.player, `${row.games} 局`)}
+                      <div class="daily-net-track">
+                        <span class="daily-net-bar ${row.net >= 0 ? "positive" : "negative"}" style="width:${width}%"></span>
+                      </div>
+                      <div class="daily-money-detail">
+                        <span class="positive">收 ${formatMoney(row.receipts)}</span>
+                        <span class="negative">付 ${formatMoney(row.payments)}</span>
+                      </div>
+                      <strong class="daily-net-value ${row.net > 0 ? "positive" : row.net < 0 ? "negative" : ""}">${formatMoney(row.net, true)}</strong>
+                      <span class="rank-arrow">${icon("chevron")}</span>
+                    </button>`;
+                  })
+                  .join("")}</div>`
+              : `<div class="empty-state"><div class="empty-icon">${icon("calendar")}</div><strong>当天没有红包结算</strong><span>选择有五人局记录的日期，或继续录入对局。</span></div>`
+          }
+        </section>
+
+        <section class="panel">
+          <div class="panel-header">
+            <div class="panel-title"><h2>当日对局</h2><p>点击查看逐笔红包转账</p></div>
+            <span class="tag blue">${dayMatches.length} 局</span>
+          </div>
+          ${
+            dayMatches.length
+              ? `<div class="day-match-list">${dayMatches
+                  .map((match) => {
+                    const rows = dailyPlayerTotals([match]);
+                    const top = rows.slice().sort((a, b) => b.net - a.net)[0];
+                    return `<button class="day-match-row" data-action="open-match" data-match-id="${escapeHtml(
+                      match.id
+                    )}">
+                      <span class="day-match-time">${formatDate(match.gameCreation, true).split(" ").at(-1)}</span>
+                      <div class="day-match-main">
+                        <strong>${escapeHtml(top?.player.gameName || "无")} 净收 ${formatMoney(top?.net || 0, true)}</strong>
+                        <span>${formatDuration(match.durationSeconds)} · ${match.settlement?.transactions?.length || 0} 笔转账</span>
+                      </div>
+                      <span class="money-highlight mono">${formatMoney(match.settlement?.totalFlow || 0)}</span>
+                      ${icon("chevron")}
+                    </button>`;
+                  })
+                  .join("")}</div>`
+              : `<div class="empty-state" style="min-height:180px"><strong>没有对局</strong><span>当天没有符合条件的五人红包局。</span></div>`
+          }
+        </section>
+      </div>
+
+      <div class="section-row"><div><h2>按日趋势</h2><p>只统计已结算的五人红包局</p></div><span class="tag">${availableDates.length} 个结算日</span></div>
+      <section class="panel">
+        ${
+          availableDates.length
+            ? `<div class="daily-history-list">${availableDates
+                .map((key) => {
+                  const matches = groups.get(key);
+                  const flow = matches.reduce(
+                    (sum, match) => sum + (match.settlement?.totalFlow || 0),
+                    0
+                  );
+                  return `<button class="daily-history-row${key === selectedDate ? " active" : ""}" data-action="daily-select" data-date="${escapeHtml(
+                    key
+                  )}">
+                    <div class="daily-history-date"><strong>${escapeHtml(
+                      formatDateKeyLabel(key, true)
+                    )}</strong><span>${matches.length} 局</span></div>
+                    <div class="daily-history-track"><span style="width:${(flow / maxDayFlow) * 100}%"></span></div>
+                    <strong class="daily-history-flow">${formatMoney(flow)}</strong>
+                    ${icon("chevron")}
+                  </button>`;
+                })
+                .join("")}</div>`
+            : `<div class="empty-state"><strong>还没有每日数据</strong><span>完成五人局结算后会出现在这里。</span></div>`
+        }
+      </section>
+    `;
+  }
+
+  function renderScoring() {
+    const stats = groupPlayerStats();
+    return `
+      <section class="method-card">
+        <div class="eyebrow">METHODOLOGY</div>
+        <h2>海斗指数：相对表现，而不是伤害排行榜</h2>
+        <p>每局先在同一车队内部计算五项表现的百分位，再按英雄主定位调整权重，最后加入 10% 胜负结果。玩家指数会按最近 12 局加权平均，并用样本量做可信度修正。</p>
+        <div class="formula-box">
+          <span class="formula-chip">海斗指数</span><span>=</span><span>50 + (近期表现 - 50)</span><span>×</span><span>样本可信度</span>
+          <span class="muted">|</span><span>单局评分 = 90% 相对表现 + 10% 胜负</span>
+        </div>
+        <div class="method-grid">
+          <div class="method-metric">${icon("target")}<strong>输出压制</strong><p>按每分钟英雄伤害计算，只取完整五人局。</p></div>
+          <div class="method-metric">${icon("users")}<strong>参团贡献</strong><p>击杀 + 助攻占团队击杀比例，避免只看个人人头。</p></div>
+          <div class="method-metric">${icon("shield")}<strong>生存能力</strong><p>每 10 分钟死亡数反向计分，少送比多打更重要。</p></div>
+          <div class="method-metric">${icon("gauge")}<strong>承压恢复</strong><p>承伤、治疗量和控制时间综合，照顾坦克与功能位。</p></div>
+          <div class="method-metric">${icon("flame")}<strong>资源效率</strong><p>伤害 / 金币，衡量同样的钱打出了多少有效输出。</p></div>
+        </div>
+        <div class="info-strip">${icon("info")}<span>评分刻度是车队内相对分。分数会随同组玩家和版本变化，不等同于外部平台的绝对段位。</span></div>
+      </section>
+
+      <div class="section-row"><div><h2>定位权重</h2><p>所有权重总和为 100%，胜负另占 10%</p></div></div>
+      <section class="panel">
+        <div class="table-shell">
+          <table class="data-table weights-table">
+            <thead><tr><th>定位</th><th>代表方式</th><th>输出压制</th><th>参团</th><th>生存</th><th>承压恢复</th><th>资源效率</th></tr></thead>
+            <tbody>${Object.entries(Core.ROLE_PROFILES)
+              .map(
+                ([key, profile]) => `<tr>
+                  <td><span class="tag ${key === "tank" ? "blue" : key === "support" ? "good" : ""}">${escapeHtml(profile.label)}</span></td>
+                  <td>${roleDescription(key)}</td>
+                  <td>${Math.round(profile.pressure * 100)}%</td>
+                  <td>${Math.round(profile.participation * 100)}%</td>
+                  <td>${Math.round(profile.survival * 100)}%</td>
+                  <td>${Math.round(profile.durability * 100)}%</td>
+                  <td>${Math.round(profile.efficiency * 100)}%</td>
+                </tr>`
+              )
+              .join("")}</tbody>
+          </table>
+        </div>
+      </section>
+
+      <div class="section-row"><div><h2>当前成员拆解</h2><p>各项为最近对局加权后的平均百分位</p></div></div>
+      <section class="panel">
+        <div class="table-shell">
+          <table class="data-table">
+            <thead><tr><th>成员</th><th>指数</th><th class="text-right">输出</th><th class="text-right">参团</th><th class="text-right">生存</th><th class="text-right">承压</th><th class="text-right">效率</th><th class="text-right">稳定度</th></tr></thead>
+            <tbody>${stats
+              .map((player) => {
+                const averages = averageComponents(player.stats.entries);
+                return `<tr>
+                  <td>${playerCell(player, getTier(player.stats.rating).label + " 级")}</td>
+                  <td><strong class="mono">${player.stats.rating.toFixed(1)}</strong></td>
+                  <td class="text-right mono">${averages.pressure.toFixed(0)}</td>
+                  <td class="text-right mono">${averages.participation.toFixed(0)}</td>
+                  <td class="text-right mono">${averages.survival.toFixed(0)}</td>
+                  <td class="text-right mono">${averages.durability.toFixed(0)}</td>
+                  <td class="text-right mono">${averages.efficiency.toFixed(0)}</td>
+                  <td class="text-right mono">${player.stats.consistency.toFixed(0)}</td>
+                </tr>`;
+              })
+              .join("")}</tbody>
+          </table>
+        </div>
+      </section>
+    `;
+  }
+
+  function roleDescription(key) {
+    return {
+      mage: "擅长远程消耗与爆发",
+      marksman: "持续输出与收割",
+      fighter: "正面交换与持续作战",
+      tank: "开团、承伤与控制",
+      assassin: "切后排与爆发击杀",
+      support: "保护、功能与参团",
+    }[key];
+  }
+
+  function averageComponents(entries) {
+    const keys = ["pressure", "participation", "survival", "durability", "efficiency"];
+    const totals = Object.fromEntries(keys.map((key) => [key, 0]));
+    for (const entry of entries) {
+      for (const key of keys) totals[key] += entry.player.components[key] || 0;
+    }
+    if (entries.length) {
+      for (const key of keys) totals[key] /= entries.length;
+    }
+    return totals;
+  }
+
+  function renderPlayers() {
+    const stats = groupPlayerStats();
+    return `
+      <div class="section-row" style="margin-top:0"><div><h2>成员档案</h2><p>${state.players.length} 名固定成员，点击查看个人趋势</p></div><button class="secondary-button" data-action="add-player">${icon("plus")}新增成员</button></div>
+      <div class="player-profile-grid">${stats
+        .map((player) => {
+          const tier = getTier(player.stats.rating);
+          const best = player.stats.entries.slice().sort((a, b) => b.player.score - a.player.score)[0];
+          return `<button class="player-profile-card" data-action="open-player" data-player-id="${escapeHtml(player.id)}">
+            <div class="profile-top">${avatarMarkup(player)}<div><strong>${escapeHtml(player.gameName)}</strong><span>${player.tagLine ? `#${escapeHtml(player.tagLine)}` : "本地成员"}</span></div><span class="tag ${tier.tone}" style="margin-left:auto">${tier.label}</span></div>
+            <div class="profile-score"><strong>${player.stats.rating.toFixed(1)}</strong><span>海斗指数<br />${player.stats.games} 局样本</span></div>
+            <div class="profile-stats">
+              <div class="profile-stat"><span>场均伤害</span><strong>${formatInt(player.stats.avgDamage)}</strong></div>
+              <div class="profile-stat"><span>净收支</span><strong class="${player.stats.net > 0 ? "positive" : player.stats.net < 0 ? "negative" : ""}">${formatMoney(player.stats.net, true)}</strong></div>
+              <div class="profile-stat"><span>胜率</span><strong>${formatPercent(player.stats.winRate, 0)}</strong></div>
+              <div class="profile-stat"><span>代表作</span><strong title="${escapeHtml(best?.player.championName || "暂无")}">${escapeHtml(best?.player.championName || "暂无")}</strong></div>
+            </div>
+          </button>`;
+        })
+        .join("")}</div>
+      <div class="section-row"><div><h2>成员明细</h2><p>指数、场均表现与累计收支</p></div></div>
+      <section class="panel">
+        <div class="table-shell"><table class="data-table">
+          <thead><tr><th>成员</th><th>主要定位</th><th class="text-right">指数</th><th class="text-right">场均伤害</th><th class="text-right">DPM</th><th class="text-right">胜率</th><th class="text-right">稳定度</th><th class="text-right">净额</th></tr></thead>
+          <tbody>${stats.map((player) => `<tr>
+            <td>${playerCell(player, `${player.stats.games} 局`)}</td>
+            <td>${escapeHtml(mostCommonRole(player))}</td>
+            <td class="text-right mono">${player.stats.rating.toFixed(1)}</td>
+            <td class="text-right mono">${formatInt(player.stats.avgDamage)}</td>
+            <td class="text-right mono">${formatInt(player.stats.avgDpm)}</td>
+            <td class="text-right mono">${formatPercent(player.stats.winRate, 0)}</td>
+            <td class="text-right mono">${player.stats.consistency.toFixed(0)}</td>
+            <td class="text-right mono ${player.stats.net > 0 ? "positive" : player.stats.net < 0 ? "negative" : ""}">${formatMoney(player.stats.net, true)}</td>
+          </tr>`).join("")}</tbody>
+        </table></div>
+      </section>
+    `;
+  }
+
+  function mostCommonRole(player) {
+    const counts = new Map();
+    for (const entry of player.stats.entries) {
+      counts.set(entry.player.roleLabel, (counts.get(entry.player.roleLabel) || 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || "综合";
+  }
+
+  function renderSettings() {
+    const source = state.source || {};
+    return `
+      <div class="section-row" style="margin-top:0"><div><h2>设置与数据</h2><p>调整红包规则、管理本地存档</p></div><span class="tag good">${icon("check")} 本地保存</span></div>
+      <div class="two-columns">
+        <section class="panel settings-card">
+          <div class="setting-copy"><h3>五人红包规则</h3><p>1楼与2楼合计伤害，3楼单独一队且伤害翻倍，4楼与5楼合计伤害。最低队向最高队总支付 10 元，双人队成员各 5 元，3楼单独收付 10 元。</p></div>
+          <form id="settings-form" style="margin-top:16px">
+            <div class="form-grid">
+              <div class="field"><label>3楼伤害倍率</label><input name="thirdFloorMultiplier" type="number" min="1" step="0.1" value="${state.settings.thirdFloorMultiplier}" /></div>
+              <div class="field"><label>最低队总支付</label><input name="teamTransfer" type="number" min="0" step="1" value="${state.settings.teamTransfer}" /></div>
+              <div class="field"><label>取整单位</label><div class="select-wrap"><select name="roundUnit"><option value="0.1"${state.settings.roundUnit === 0.1 ? " selected" : ""}>¥0.10</option><option value="0.5"${state.settings.roundUnit === 0.5 ? " selected" : ""}>¥0.50</option><option value="1"${state.settings.roundUnit === 1 ? " selected" : ""}>¥1.00</option></select></div></div>
+            </div>
+            <div class="setting-actions"><button class="primary-button" type="submit">${icon("check")}保存规则</button><button class="ghost-button" type="button" data-action="recalculate-all">${icon("refresh")}重算全部历史</button></div>
+          </form>
+          <div class="info-strip">${icon("info")}<span>只有读取到完整 1–5 楼选人顺序的五人局参与结算。三人、四人局照常保留战绩，但红包流水记为零。</span></div>
+        </section>
+        <section class="panel settings-card">
+          <div class="setting-copy"><h3>数据源</h3><p>当前数据来自英雄联盟客户端的本地 LCU 接口。原始快照和英雄头像均已保存到项目目录。</p></div>
+          <div class="source-block" style="margin-top:16px">${icon("database")}<div><strong>League Client · ${escapeHtml(
+            source.account?.gameName || "当前账号"
+          )}${source.account?.tagLine ? `#${source.account.tagLine}` : ""}</strong><span>${state.matches.length} 局 · ${formatDate(
+            source.historyWindow?.oldestMatchDate
+          )} 至 ${formatDate(source.historyWindow?.newestMatchDate)} · 抓取于 ${formatDate(source.scrapedAt)}</span></div></div>
+          <div class="setting-actions"><button class="secondary-button" data-action="export-json">${icon("download")}导出完整存档</button><button class="secondary-button" data-action="export-ledger">${icon("download")}导出流水 CSV</button><button class="secondary-button" data-action="import-json">${icon("upload")}导入存档</button></div>
+        </section>
+      </div>
+      <section class="panel settings-card">
+        <div class="split-setting">
+          <div class="setting-copy"><h3>本地数据维护</h3><p>恢复抓取数据会丢弃手动补录和对局修改，但不会删除项目里的原始 JSON。新增成员可用于补录未出现在客户端战绩中的朋友。</p><div class="setting-actions"><button class="secondary-button" data-action="add-player">${icon("plus")}新增成员</button><button class="danger-button" data-action="reset-state">${icon("refresh")}恢复抓取数据</button></div></div>
+          <div class="source-block">${icon("shield")}<div><strong>隐私说明</strong><span>数据只保存在当前浏览器 localStorage，不会上传到服务器。导出的 JSON 包含玩家昵称和战绩，请自行保管。</span></div></div>
+        </div>
+      </section>
+    `;
+  }
+
+  function openMatchModal(matchId) {
+    const match = state.matches.find((entry) => String(entry.id) === String(matchId));
+    if (!match) return;
+    const analysis = Core.analyzeMatch(match);
+    const sorted = analysis.players.slice().sort((a, b) => b.damage - a.damage);
+    const win = match.trackedTeamId === match.winningTeamId;
+    const transactions = (match.settlement?.transactions || [])
+      .slice()
+      .sort((a, b) => b.amount - a.amount);
+    const playerByIdMap = new Map(state.players.map((player) => [player.id, player]));
+    const floorByPlayer = new Map(
+      (match.floorOrder || []).map((entry) => [entry.playerId, entry.floor])
+    );
+    const settlement = match.settlement;
+    const teamLabelById = new Map(
+      (settlement?.teams || []).map((team) => [team.id, team.label])
+    );
+
+    openModal(`
+      <div class="modal-header">
+        <h2>对局结算 · ${formatDate(match.gameCreation, true)}</h2>
+        <button class="icon-button small" data-action="close-modal" aria-label="关闭">${icon("close")}</button>
+      </div>
+      <div class="detail-hero">
+        <div class="detail-title">
+          <h2>${escapeHtml(analysis.winner?.gameName || "无")} 收割 ${(analysis.winner?.score || 0).toFixed(1)} 分</h2>
+          <div class="detail-meta"><span>${icon("clock")}${formatDuration(match.durationSeconds)}</span><span>${icon("users")}${(match.floorOrder || []).length} 人楼层</span><span>${icon("target")}${escapeHtml(analysis.damageKing?.gameName || "")}</span><span>${icon("wallet")}${settlement?.status === "settled" ? `${formatMoney(settlement.totalFlow)} 流水` : "未纳入红包"}</span></div>
+        </div>
+        <div class="detail-result"><span class="result-word ${win ? "win" : "loss"}">${win ? "胜" : "负"}</span><span class="detail-score">${(analysis.winner?.score || 0).toFixed(0)}</span></div>
+      </div>
+      <div class="modal-body">
+        ${
+          settlement?.teams?.length
+            ? `<div class="method-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin:0 0 16px">
+                ${settlement.teams
+                  .map(
+                    (team) => `<div class="score-part">
+                      <span>${escapeHtml(team.label)}${team.multiplier > 1 ? ` ×${team.multiplier}` : ""} · 第 ${team.rank} 名</span>
+                      <strong>${formatInt(team.effectiveDamage)}</strong>
+                      <div class="small muted" style="margin-top:3px">${team.members.map((member) => `${member.floor}楼 ${escapeHtml(member.player.gameName)}`).join(" · ")}</div>
+                    </div>`
+                  )
+                  .join("")}
+              </div>`
+            : ""
+        }
+        ${
+          settlement?.status !== "settled"
+            ? `<div class="info-strip" style="margin:0 0 16px">${icon("info")}<span>${escapeHtml(settlement?.reason || "本局未纳入红包结算")}</span></div>`
+            : `<div class="info-strip" style="margin:0 0 16px">${icon("wallet")}<span>${escapeHtml(teamLabelById.get(settlement.transfer?.losingTeamId) || "最低队")} → ${escapeHtml(teamLabelById.get(settlement.transfer?.winningTeamId) || "最高队")}，本局最低队向最高队支付 ${formatMoney(settlement.transfer?.amount || 0)}。</span></div>`
+        }
+        <div class="table-shell"><table class="data-table">
+          <thead><tr><th>成员</th><th>英雄</th><th class="text-right">评分</th><th class="text-right">伤害</th><th class="text-right">K / D / A</th><th class="text-right">DPM</th><th class="text-right">收红包</th><th class="text-right">发红包</th><th class="text-right">净额</th></tr></thead>
+          <tbody>${sorted.map((player) => {
+            const net = (settlement?.receivedBy?.[player.id] || 0) - (settlement?.paidBy?.[player.id] || 0);
+            return `<tr>
+              <td>${playerCell(playerByIdMap.get(player.id) || player, `${floorByPlayer.get(player.id) ? `${floorByPlayer.get(player.id)}楼 · ` : ""}${player.roleLabel}`)}</td>
+              <td><div class="champion-line">${championMarkup(player)}</div></td>
+              <td class="text-right"><strong class="mono">${player.score.toFixed(1)}</strong><div class="rating-bar" style="margin-left:auto;margin-top:5px;width:56px"><span style="width:${Core.clamp(player.score, 0, 100)}%"></span></div></td>
+              <td class="text-right mono">${formatInt(player.damage)}</td>
+              <td class="text-right mono">${player.kills} / ${player.deaths} / ${player.assists}</td>
+              <td class="text-right mono">${formatInt(player.dpm)}</td>
+              <td class="text-right mono positive">${formatMoney(settlement?.receivedBy?.[player.id] || 0)}</td>
+              <td class="text-right mono negative">${formatMoney(settlement?.paidBy?.[player.id] || 0)}</td>
+              <td class="text-right mono ${net > 0 ? "positive" : net < 0 ? "negative" : ""}">${formatMoney(net, true)}</td>
+            </tr>`;
+          }).join("")}</tbody>
+        </table></div>
+        <div class="section-row" style="margin-top:20px"><div><h2>逐笔转账</h2><p>队内拆分后的实际付款路线</p></div><span class="tag gold">${transactions.length} 笔</span></div>
+        <div class="transaction-list">${transactions.length ? transactions.map((tx) => {
+          const from = playerByIdMap.get(tx.fromId);
+          const to = playerByIdMap.get(tx.toId);
+          return `<div class="transaction-row">
+            <div class="transaction-person">${avatarMarkup(from)}<strong>${escapeHtml(from?.gameName || "未知")}</strong></div>
+            <div class="transaction-arrow">→</div>
+            <div class="transaction-person">${avatarMarkup(to)}<strong>${escapeHtml(to?.gameName || "未知")}</strong></div>
+            <div class="transaction-amount">${formatMoney(tx.amount)}</div>
+          </div>`;
+        }).join("") : `<div class="empty-state" style="min-height:100px"><span>本局没有可生成的转账。</span></div>`}</div>
+      </div>
+      <div class="modal-footer"><span class="muted small" style="margin-right:auto">${escapeHtml(match.gameMode)} · ${escapeHtml(match.gameVersion || "")}</span><button class="secondary-button" data-action="export-match-csv" data-match-id="${escapeHtml(match.id)}">${icon("download")}导出本局</button><button class="primary-button" data-action="close-modal">${icon("check")}知道了</button></div>
+    `);
+  }
+
+  function openPlayerModal(playerId) {
+    const stats = groupPlayerStats().find((player) => player.id === playerId);
+    if (!stats) return;
+    const tier = getTier(stats.stats.rating);
+    const entries = stats.stats.entries.slice(0, 6);
+    openModal(`
+      <div class="modal-header"><h2>${escapeHtml(stats.gameName)} · 成员档案</h2><button class="icon-button small" data-action="close-modal" aria-label="关闭">${icon("close")}</button></div>
+      <div class="detail-hero">
+        <div class="detail-title"><h2>${avatarMarkup(stats)} ${escapeHtml(stats.gameName)} <span class="tag ${tier.tone}">${tier.label}</span></h2><div class="detail-meta"><span>#${escapeHtml(stats.tagLine)}</span><span>${stats.stats.games} 局样本</span><span>净值 ${formatMoney(stats.stats.net, true)}</span></div></div>
+        <div class="detail-score">${stats.stats.rating.toFixed(1)}</div>
+      </div>
+      <div class="modal-body">
+        <div class="three-columns">
+          <div class="score-part"><span>最近状态</span><strong class="${stats.stats.form >= 0 ? "positive" : "negative"}">${stats.stats.form >= 0 ? "+" : ""}${stats.stats.form.toFixed(1)}</strong></div>
+          <div class="score-part"><span>稳定度</span><strong>${stats.stats.consistency.toFixed(0)}</strong></div>
+          <div class="score-part"><span>胜率</span><strong>${formatPercent(stats.stats.winRate, 0)}</strong></div>
+        </div>
+        <div class="section-row"><div><h2>最近六局</h2><p>按时间倒序</p></div><span class="tag blue">${formatInt(stats.stats.avgDamage)} 场均伤害</span></div>
+        <div class="table-shell"><table class="data-table">
+          <thead><tr><th>时间</th><th>英雄</th><th>结果</th><th class="text-right">评分</th><th class="text-right">伤害</th><th class="text-right">净额</th></tr></thead>
+          <tbody>${entries.map((entry) => {
+            const net = (entry.match.settlement?.receivedBy?.[playerId] || 0) - (entry.match.settlement?.paidBy?.[playerId] || 0);
+            return `<tr class="clickable-row" data-action="open-match" data-match-id="${escapeHtml(entry.match.id)}"><td class="mono">${formatDate(entry.match.gameCreation, true)}</td><td><div class="champion-line">${championMarkup(entry.player)}</div></td><td>${resultBadge(entry.match, true)}</td><td class="text-right mono">${entry.player.score.toFixed(1)}</td><td class="text-right mono">${formatInt(entry.player.damage)}</td><td class="text-right mono ${net > 0 ? "positive" : net < 0 ? "negative" : ""}">${formatMoney(net, true)}</td></tr>`;
+          }).join("")}</tbody>
+        </table></div>
+      </div>
+      <div class="modal-footer"><button class="primary-button" data-action="close-modal">${icon("check")}完成</button></div>
+    `);
+  }
+
+  function participantRow(player = {}, index = 0) {
+    const role = Core.roleKey(player);
+    return `<div class="participant-edit-row" data-participant-row>
+      <div class="field"><label>${index + 1}楼玩家</label><input data-field="name" value="${escapeHtml(player.gameName || "")}" placeholder="昵称" list="player-name-options" /></div>
+      <div class="field"><label>英雄</label><input data-field="champion" value="${escapeHtml(player.championName || "")}" placeholder="英雄名" /></div>
+      <div class="field"><label>定位</label><div class="select-wrap"><select data-field="role">${Object.entries(Core.ROLE_PROFILES).map(([key, profile]) => `<option value="${key}"${key === role ? " selected" : ""}>${profile.label}</option>`).join("")}</select></div></div>
+      <div class="field"><label>伤害</label><input data-field="damage" type="number" min="0" step="1" value="${player.damage || 0}" /></div>
+      <div class="field"><label>K</label><input data-field="kills" type="number" min="0" step="1" value="${player.kills || 0}" /></div>
+      <div class="field"><label>D</label><input data-field="deaths" type="number" min="0" step="1" value="${player.deaths || 0}" /></div>
+      <div class="field"><label>A</label><input data-field="assists" type="number" min="0" step="1" value="${player.assists || 0}" /></div>
+      <div class="field"><label>承伤</label><input data-field="damageTaken" type="number" min="0" step="1" value="${player.damageTaken || 0}" /></div>
+      <div class="field"><label>治疗</label><input data-field="healing" type="number" min="0" step="1" value="${player.healing || 0}" /></div>
+      <div class="field"><label>金币</label><input data-field="goldEarned" type="number" min="0" step="1" value="${player.goldEarned || 0}" /></div>
+      <div class="remove-part"><button type="button" class="icon-button small" data-action="remove-participant" aria-label="移除">${icon("trash")}</button></div>
+    </div>`;
+  }
+
+  function renumberParticipantRows() {
+    document.querySelectorAll("[data-participant-row]").forEach((row, index) => {
+      const label = row.querySelector(".field > label");
+      if (label) label.textContent = `${index + 1}楼玩家`;
+    });
+  }
+
+  function openAddMatchModal() {
+    const now = new Date();
+    const dateValue = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16);
+    openModal(`
+      <div class="modal-header"><h2>补录海斗对局</h2><button class="icon-button small" data-action="close-modal" aria-label="关闭">${icon("close")}</button></div>
+      <form id="manual-match-form">
+        <div class="modal-body">
+          <div class="form-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+            <div class="field"><label>对局时间</label><input name="date" type="datetime-local" value="${dateValue}" required /></div>
+            <div class="field"><label>时长（分钟）</label><input name="duration" type="number" min="1" step="0.1" value="20" required /></div>
+            <div class="field"><label>本队结果</label><div class="select-wrap"><select name="result"><option value="win">胜</option><option value="loss">负</option></select></div></div>
+          </div>
+          <div class="form-section" style="margin-top:20px">
+            <div class="form-section-title"><div><h3>结算成员</h3><p>只需要填本车队参战成员，伤害决定转账。</p></div><button type="button" class="ghost-button" data-action="add-participant">${icon("plus")}添加成员</button></div>
+            <div class="participant-editor" id="participant-editor">${state.players.map((player, index) => participantRow({ ...player, championName: "" }, index)).join("")}</div>
+          </div>
+          <div class="validation-message" id="manual-form-error"></div>
+        </div>
+        <div class="modal-footer"><button type="button" class="ghost-button" data-action="close-modal">取消</button><button type="submit" class="primary-button">${icon("check")}保存并结算</button></div>
+      </form>
+      <datalist id="player-name-options">${state.players.map((player) => `<option value="${escapeHtml(player.gameName)}"></option>`).join("")}</datalist>
+    `);
+  }
+
+  function openAddPlayerModal() {
+    openModal(`
+      <div class="modal-header"><h2>新增成员</h2><button class="icon-button small" data-action="close-modal" aria-label="关闭">${icon("close")}</button></div>
+      <form id="add-player-form">
+        <div class="modal-body"><div class="two-columns"><div class="field"><label>昵称</label><input name="gameName" required placeholder="例如：夜斗zzz" /></div><div class="field"><label>Tag</label><input name="tagLine" placeholder="例如：63623" /></div></div><div class="validation-message" id="add-player-error"></div></div>
+        <div class="modal-footer"><button type="button" class="ghost-button" data-action="close-modal">取消</button><button type="submit" class="primary-button">${icon("plus")}添加成员</button></div>
+      </form>
+    `, true);
+  }
+
+  function openModal(content, narrow = false) {
+    els.modalRoot.innerHTML = `<div class="modal${narrow ? " narrow" : ""}" role="dialog" aria-modal="true">${content}</div>`;
+    els.modalRoot.classList.add("open");
+    document.body.style.overflow = "hidden";
+  }
+
+  function closeModal() {
+    els.modalRoot.classList.remove("open");
+    els.modalRoot.innerHTML = "";
+    document.body.style.overflow = "";
+  }
+
+  function showToast(message) {
+    window.clearTimeout(toastTimer);
+    els.toast.textContent = message;
+    els.toast.classList.add("visible");
+    toastTimer = window.setTimeout(() => {
+      els.toast.classList.remove("visible");
+    }, 2800);
+  }
+
+  function downloadBlob(content, type, filename) {
+    const blob = new Blob([content], { type });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
+  function exportJson() {
+    downloadBlob(
+      JSON.stringify(state, null, 2),
+      "application/json;charset=utf-8",
+      `hex-aram-ledger-${new Date().toISOString().slice(0, 10)}.json`
+    );
+  }
+
+  function ledgerCsv(match = null) {
+    const rows = [["matchId", "date", "payer", "receiver", "amount"]];
+    for (const item of match ? [match] : state.matches) {
+      for (const tx of item.settlement?.transactions || []) {
+        rows.push([
+          item.id,
+          item.date,
+          playerById(tx.fromId)?.gameName || tx.fromId,
+          playerById(tx.toId)?.gameName || tx.toId,
+          tx.amount.toFixed(2),
+        ]);
+      }
+    }
+    return rows
+      .map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(","))
+      .join("\n");
+  }
+
+  function exportLedger(matchId = null) {
+    const match = matchId ? state.matches.find((item) => String(item.id) === String(matchId)) : null;
+    downloadBlob(
+      `\uFEFF${ledgerCsv(match)}`,
+      "text/csv;charset=utf-8",
+      match ? `hex-aram-match-${match.id}.csv` : "hex-aram-ledger.csv"
+    );
+    showToast("CSV 已导出");
+  }
+
+  function handleImport(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const imported = JSON.parse(String(reader.result));
+        if (!Array.isArray(imported.players) || !Array.isArray(imported.matches)) {
+          throw new Error("存档格式不正确");
+        }
+        state = {
+          ...createInitialState(),
+          ...imported,
+          settings: { ...Core.DEFAULT_SETTINGS, ...(imported.settings || {}) },
+          matches: imported.matches.map((match) => ({
+            ...match,
+            settlement:
+              match.settlement?.config?.teamTransfer
+                ? match.settlement
+                : Core.settleMatch(
+                    match,
+                    { ...Core.DEFAULT_SETTINGS, ...(imported.settings || {}) }
+                  ),
+          })),
+        };
+        saveState();
+        render();
+        showToast("存档已导入");
+      } catch (error) {
+        showToast(`导入失败：${error.message}`);
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function recalculateAll() {
+    if (!window.confirm("用当前规则重算全部历史对局？已有结算会被覆盖。")) return;
+    state.matches = state.matches.map((match) => ({
+      ...match,
+      settlement: Core.settleMatch(match, state.settings),
+    }));
+    saveState();
+    render();
+    showToast("历史结算已按当前规则重算");
+  }
+
+  function resetState() {
+    if (!window.confirm("恢复为客户端抓取的数据？手动补录和本地修改会丢失。")) return;
+    state = createInitialState();
+    saveState();
+    render();
+    closeModal();
+    showToast("已恢复抓取数据");
+  }
+
+  function handleSettingsSubmit(form) {
+    const data = new FormData(form);
+    state.settings = {
+      thirdFloorMultiplier:
+        Number(data.get("thirdFloorMultiplier")) || 2,
+      teamTransfer: Number(data.get("teamTransfer")) || 10,
+      roundUnit: Number(data.get("roundUnit")) || 0.5,
+    };
+    saveState();
+    render();
+    showToast("结算规则已保存，对新补录对局生效");
+  }
+
+  function handleManualMatchSubmit(form) {
+    const error = document.getElementById("manual-form-error");
+    const data = new FormData(form);
+    const duration = Number(data.get("duration"));
+    const dateValue = String(data.get("date") || "");
+    const rows = [...document.querySelectorAll("[data-participant-row]")].map((row) => {
+      const field = (name) => row.querySelector(`[data-field="${name}"]`)?.value || "";
+      return {
+        name: field("name").trim(),
+        champion: field("champion").trim() || "自定义英雄",
+        role: field("role"),
+        damage: Number(field("damage")) || 0,
+        kills: Number(field("kills")) || 0,
+        deaths: Number(field("deaths")) || 0,
+        assists: Number(field("assists")) || 0,
+        damageTaken: Number(field("damageTaken")) || 0,
+        healing: Number(field("healing")) || 0,
+        goldEarned: Number(field("goldEarned")) || 0,
+      };
+    });
+    const names = rows.map((row) => row.name.toLowerCase());
+    const errorMessage = !dateValue
+      ? "请填写对局时间"
+      : duration <= 0
+        ? "对局时长必须大于 0"
+        : rows.length < 2
+          ? "至少需要两名结算成员"
+          : rows.some((row) => !row.name || row.damage <= 0)
+            ? "请填写成员昵称和大于 0 的伤害"
+            : new Set(names).size !== names.length
+              ? "同一局不能重复添加同一名玩家"
+              : "";
+    if (errorMessage) {
+      error.textContent = errorMessage;
+      error.classList.add("visible");
+      return;
+    }
+
+    const matchPlayers = rows.map((row) => {
+      let player = state.players.find(
+        (entry) => entry.gameName.toLowerCase() === row.name.toLowerCase()
+      );
+      if (!player) {
+        player = {
+          id: makeId(),
+          gameName: row.name,
+          tagLine: "",
+          matches: 0,
+          color: PLAYER_COLORS[state.players.length % PLAYER_COLORS.length],
+        };
+        state.players.push(player);
+      }
+      return {
+        id: player.id,
+        gameName: player.gameName,
+        tagLine: player.tagLine,
+        teamId: 100,
+        championId: 0,
+        championName: row.champion,
+        championAlias: "",
+        championRoles: [row.role],
+        championPortrait: "",
+        win: data.get("result") === "win",
+        kills: row.kills,
+        deaths: row.deaths,
+        assists: row.assists,
+        damage: row.damage,
+        damageTaken: row.damageTaken,
+        selfMitigated: 0,
+        healing: row.healing,
+        goldEarned: row.goldEarned,
+        crowdControlTime: 0,
+        totalCrowdControl: 0,
+        champLevel: 18,
+        items: [],
+        augments: [],
+        summonerSpells: [],
+        tracked: true,
+      };
+    });
+    const gameCreation = new Date(dateValue).getTime();
+    const match = {
+      id: `manual-${Date.now()}`,
+      date: new Date(gameCreation).toISOString(),
+      gameCreation,
+      durationSeconds: Math.round(duration * 60),
+      queueId: 2400,
+      gameMode: "KIWI",
+      gameVersion: "manual",
+      platformId: "LOCAL",
+      winningTeamId: data.get("result") === "win" ? 100 : 200,
+      trackedTeamId: 100,
+      groupPlayerCount: matchPlayers.length,
+      source: "manual",
+      players: matchPlayers,
+      floorOrder: matchPlayers.map((player, index) => ({
+        floor: index + 1,
+        playerId: player.id,
+        gameName: player.gameName,
+        tagLine: player.tagLine,
+        championId: player.championId,
+      })),
+      settlementEligible: matchPlayers.length === 5,
+    };
+    match.settlement = Core.settleMatch(match, state.settings);
+    state.matches.unshift(match);
+    saveState();
+    closeModal();
+    render();
+    showToast("对局已保存并完成结算");
+  }
+
+  function handleAddPlayerSubmit(form) {
+    const data = new FormData(form);
+    const gameName = String(data.get("gameName") || "").trim();
+    const tagLine = String(data.get("tagLine") || "").trim();
+    const error = document.getElementById("add-player-error");
+    if (!gameName) {
+      error.textContent = "请填写昵称";
+      error.classList.add("visible");
+      return;
+    }
+    const exists = state.players.some(
+      (player) =>
+        player.gameName.toLowerCase() === gameName.toLowerCase() &&
+        player.tagLine === tagLine
+    );
+    if (exists) {
+      error.textContent = "这个成员已经在小组里了";
+      error.classList.add("visible");
+      return;
+    }
+    state.players.push({
+      id: makeId(),
+      gameName,
+      tagLine,
+      matches: 0,
+      color: PLAYER_COLORS[state.players.length % PLAYER_COLORS.length],
+    });
+    saveState();
+    closeModal();
+    render();
+    showToast("成员已添加");
+  }
+
+  function setTheme(theme) {
+    document.body.dataset.theme = theme;
+    const use = els.themeToggle.querySelector("use");
+    use.setAttribute("href", theme === "light" ? "#icon-moon" : "#icon-sun");
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {}
+  }
+
+  function initTheme() {
+    let saved = "dark";
+    try {
+      saved = localStorage.getItem(THEME_KEY) || "dark";
+    } catch {}
+    setTheme(saved === "light" ? "light" : "dark");
+  }
+
+  document.addEventListener("click", (event) => {
+    const nav = event.target.closest(".nav-item");
+    if (nav?.dataset.view) {
+      ui.view = nav.dataset.view;
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+
+    const viewLink = event.target.closest("[data-view]:not(.nav-item)");
+    if (viewLink?.dataset.view) {
+      ui.view = viewLink.dataset.view;
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+
+    const actionEl = event.target.closest("[data-action]");
+    if (!actionEl) {
+      if (event.target === els.modalRoot) closeModal();
+      return;
+    }
+    const action = actionEl.dataset.action;
+    if (action === "open-match") openMatchModal(actionEl.dataset.matchId);
+    if (action === "open-player") openPlayerModal(actionEl.dataset.playerId);
+    if (action === "close-modal") closeModal();
+    if (action === "add-player") openAddPlayerModal();
+    if (action === "export-json") exportJson();
+    if (action === "export-ledger") exportLedger();
+    if (action === "export-match-csv") exportLedger(actionEl.dataset.matchId);
+    if (action === "import-json") els.fileInput.click();
+    if (action === "recalculate-all") recalculateAll();
+    if (action === "reset-state") resetState();
+    if (action === "daily-prev") {
+      ui.view = "daily";
+      ui.dailyDate = shiftDateKey(ui.dailyDate || localDateKey(new Date()), -1);
+      render();
+    }
+    if (action === "daily-next") {
+      ui.view = "daily";
+      ui.dailyDate = shiftDateKey(ui.dailyDate || localDateKey(new Date()), 1);
+      render();
+    }
+    if (action === "daily-latest") {
+      ui.view = "daily";
+      ui.dailyDate = [...dailySettlementGroups().keys()].sort().at(-1) || localDateKey(new Date());
+      render();
+    }
+    if (action === "daily-select") {
+      ui.view = "daily";
+      ui.dailyDate = actionEl.dataset.date || ui.dailyDate;
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    if (action === "add-participant") {
+      const editor = document.getElementById("participant-editor");
+      if (!editor) return;
+      const count = editor.querySelectorAll("[data-participant-row]").length;
+      if (count >= 10) {
+        showToast("一局最多录入 10 名成员");
+        return;
+      }
+      editor.insertAdjacentHTML("beforeend", participantRow({}, count));
+    }
+    if (action === "remove-participant") {
+      const editor = document.getElementById("participant-editor");
+      if (!editor || editor.querySelectorAll("[data-participant-row]").length <= 2) {
+        showToast("至少保留两名成员");
+        return;
+      }
+      actionEl.closest("[data-participant-row]")?.remove();
+      renumberParticipantRows();
+    }
+  });
+
+  document.addEventListener("input", (event) => {
+    if (event.target.id === "match-search") {
+      ui.matchSearch = event.target.value;
+      const body = document.getElementById("matches-table-body");
+      if (body) body.innerHTML = renderMatchTableRows(filteredMatches());
+    }
+  });
+
+  document.addEventListener("change", (event) => {
+    if (event.target.id === "match-player-filter") {
+      ui.matchPlayer = event.target.value;
+      render();
+    }
+    if (event.target.id === "daily-date-input") {
+      ui.dailyDate = event.target.value || localDateKey(new Date());
+      render();
+    }
+    if (event.target === els.fileInput) {
+      handleImport(event.target.files?.[0]);
+      els.fileInput.value = "";
+    }
+  });
+
+  document.addEventListener("submit", (event) => {
+    if (event.target.id === "settings-form") {
+      event.preventDefault();
+      handleSettingsSubmit(event.target);
+    }
+    if (event.target.id === "manual-match-form") {
+      event.preventDefault();
+      handleManualMatchSubmit(event.target);
+    }
+    if (event.target.id === "add-player-form") {
+      event.preventDefault();
+      handleAddPlayerSubmit(event.target);
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeModal();
+    if (event.key === "Enter" && event.target.matches?.("[data-match-id].clickable-row")) {
+      openMatchModal(event.target.dataset.matchId);
+    }
+  });
+
+  document.getElementById("add-match-button").addEventListener("click", openAddMatchModal);
+  document.getElementById("import-button").addEventListener("click", () => els.fileInput.click());
+  els.themeToggle.addEventListener("click", () => {
+    setTheme(document.body.dataset.theme === "light" ? "dark" : "light");
+  });
+
+  els.fileInput.accept = ".json,application/json";
+  initTheme();
+  render();
+})();
