@@ -70,7 +70,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-body);
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
@@ -149,14 +149,14 @@ svg {
   background: var(--jade);
   clip-path: polygon(50% 0, 94% 24%, 94% 76%, 50% 100%, 6% 76%, 6% 24%);
   font-family: var(--font-display);
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 800;
 }
 
 .brand strong {
   display: block;
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: 17px;
   line-height: 1.2;
 }
 
@@ -165,7 +165,7 @@ svg {
   margin-top: 4px;
   color: var(--muted);
   font-family: var(--font-display);
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.11em;
 }
 
@@ -223,7 +223,7 @@ svg {
   border-radius: 4px;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .sidebar-bottom {
@@ -256,7 +256,7 @@ svg {
 .connection-card strong,
 .account-line strong {
   display: block;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
 }
 
@@ -265,7 +265,7 @@ svg {
   display: block;
   margin-top: 2px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .account-line {
@@ -291,13 +291,13 @@ svg {
 .table-avatar {
   width: 26px;
   height: 26px;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .account-avatar {
   width: 30px;
   height: 30px;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .main-content {
@@ -325,7 +325,7 @@ svg {
 .eyebrow {
   color: var(--muted);
   font-family: var(--font-display);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -350,7 +350,7 @@ svg {
   padding: 0 12px;
   border-radius: 6px;
   border: 1px solid transparent;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   transition:
     background 150ms ease,
@@ -415,7 +415,7 @@ svg {
   border: 0;
   color: var(--jade);
   background: transparent;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
 }
 
@@ -465,7 +465,7 @@ svg {
   justify-content: space-between;
   gap: 12px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .kpi-icon {
@@ -505,7 +505,7 @@ svg {
   margin-left: 4px;
   color: var(--muted);
   font-family: var(--font-body);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 500;
 }
 
@@ -515,7 +515,7 @@ svg {
   gap: 4px;
   margin-top: 8px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .positive {
@@ -566,14 +566,14 @@ svg {
 .panel-title h3 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 650;
 }
 
 .panel-title p {
   margin: 2px 0 0;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .panel-body {
@@ -614,7 +614,7 @@ svg {
 .rank-no {
   color: var(--muted);
   font-family: var(--font-display);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 650;
 }
 
@@ -632,7 +632,7 @@ svg {
 .player-avatar {
   width: 34px;
   height: 34px;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .player-cell-text {
@@ -643,7 +643,7 @@ svg {
   display: block;
   overflow: hidden;
   color: var(--text);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -654,7 +654,7 @@ svg {
   margin-top: 2px;
   overflow: hidden;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -669,7 +669,7 @@ svg {
   width: 37px;
   color: var(--text);
   font-family: var(--font-display);
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 700;
   text-align: right;
 }
@@ -709,7 +709,7 @@ svg {
   display: block;
   color: var(--text-soft);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 500;
 }
 
@@ -717,12 +717,12 @@ svg {
   display: block;
   margin-top: 2px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .money-cell {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 13px;
   text-align: right;
 }
 
@@ -732,7 +732,7 @@ svg {
   justify-content: flex-end;
   gap: 3px;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .trend .icon {
@@ -773,12 +773,12 @@ svg {
 .net-player .player-avatar {
   width: 27px;
   height: 27px;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .net-player strong {
   overflow: hidden;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 550;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -824,7 +824,7 @@ svg {
 
 .net-value {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   text-align: right;
 }
@@ -838,7 +838,7 @@ svg {
   padding: 0 16px;
   border-top: 1px solid var(--border);
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .section-row {
@@ -852,13 +852,13 @@ svg {
 .section-row h2 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 18px;
 }
 
 .section-row p {
   margin: 3px 0 0;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .table-shell {
@@ -877,7 +877,7 @@ svg {
   padding: 0 12px;
   border-bottom: 1px solid var(--border);
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.05em;
   text-align: left;
@@ -889,7 +889,7 @@ svg {
   padding: 7px 12px;
   border-bottom: 1px solid var(--border);
   color: var(--text-soft);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .data-table tr:last-child td {
@@ -917,7 +917,7 @@ svg {
 .table-player .player-avatar {
   width: 25px;
   height: 25px;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .mono {
@@ -937,7 +937,7 @@ svg {
 }
 
 .small {
-  font-size: 10px !important;
+  font-size: 12px !important;
 }
 
 .tag {
@@ -949,7 +949,7 @@ svg {
   border-radius: 4px;
   color: var(--muted);
   background: var(--surface-2);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1.5;
 }
@@ -1026,7 +1026,7 @@ svg {
   border-radius: 5px;
   color: var(--muted);
   background: var(--surface-3);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .filters {
@@ -1081,7 +1081,7 @@ svg {
   display: block;
   margin-bottom: 5px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1174,13 +1174,13 @@ svg {
 
 .empty-state strong {
   color: var(--text-soft);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .empty-state span {
   max-width: 300px;
   margin-top: 5px;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .detail-hero {
@@ -1199,7 +1199,7 @@ svg {
 .detail-title h2 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 18px;
+  font-size: 20px;
 }
 
 .detail-meta {
@@ -1208,7 +1208,7 @@ svg {
   gap: 8px 14px;
   margin-top: 8px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .detail-meta span {
@@ -1231,7 +1231,7 @@ svg {
 
 .result-word {
   font-family: var(--font-display);
-  font-size: 22px;
+  font-size: 23px;
   font-weight: 800;
 }
 
@@ -1253,7 +1253,7 @@ svg {
   color: var(--text);
   background: var(--surface);
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 700;
 }
 
@@ -1274,7 +1274,7 @@ svg {
 .score-part span {
   display: block;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .score-part strong {
@@ -1282,7 +1282,7 @@ svg {
   margin-top: 3px;
   color: var(--text-soft);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .modal-layer {
@@ -1325,7 +1325,7 @@ svg {
 .modal-header h2 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 18px;
+  font-size: 20px;
 }
 
 .modal-body {
@@ -1361,13 +1361,13 @@ svg {
 .form-section-title h3 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .form-section-title p {
   margin: 2px 0 0;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .form-grid {
@@ -1393,14 +1393,14 @@ svg {
 }
 
 .participant-edit-row .field > label {
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .participant-edit-row .field input,
 .participant-edit-row .field select {
   height: 32px;
   padding: 0 8px;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .remove-part {
@@ -1418,7 +1418,7 @@ svg {
   border-radius: 5px;
   color: var(--coral);
   background: var(--coral-soft);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .validation-message.visible {
@@ -1457,21 +1457,21 @@ svg {
 
 .transaction-person strong {
   overflow: hidden;
-  font-size: 10px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .transaction-arrow {
   color: var(--muted);
-  font-size: 15px;
+  font-size: 16px;
   text-align: center;
 }
 
 .transaction-amount {
   color: var(--gold);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 13px;
   text-align: right;
 }
 
@@ -1486,7 +1486,7 @@ svg {
   height: 38px;
   padding: 6px 9px;
   border: 1px solid var(--border);
-  font-size: 9px;
+  font-size: 11px;
   text-align: center;
 }
 
@@ -1524,14 +1524,14 @@ svg {
 .method-card h2 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 18px;
 }
 
 .method-card > p {
   max-width: 780px;
   margin: 7px 0 0;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.8;
 }
 
@@ -1547,7 +1547,7 @@ svg {
   color: var(--text-soft);
   background: var(--surface-2);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .formula-chip {
@@ -1579,13 +1579,13 @@ svg {
   display: block;
   margin-top: 10px;
   font-family: var(--font-display);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .method-metric p {
   margin: 5px 0 0;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.6;
 }
 
@@ -1610,7 +1610,7 @@ svg {
   border-left: 2px solid var(--gold);
   color: var(--muted);
   background: var(--gold-soft);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.7;
 }
 
@@ -1649,7 +1649,7 @@ svg {
 .profile-top strong {
   display: block;
   overflow: hidden;
-  font-size: 12px;
+  font-size: 14px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1658,7 +1658,7 @@ svg {
   display: block;
   margin-top: 2px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .profile-score {
@@ -1671,13 +1671,13 @@ svg {
 
 .profile-score strong {
   font-family: var(--font-display);
-  font-size: 27px;
+  font-size: 28px;
   line-height: 1;
 }
 
 .profile-score span {
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .profile-stats {
@@ -1695,7 +1695,7 @@ svg {
 .profile-stat span {
   display: block;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .profile-stat strong {
@@ -1703,7 +1703,7 @@ svg {
   margin-top: 3px;
   color: var(--text-soft);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .settings-card {
@@ -1723,13 +1723,13 @@ svg {
 .setting-copy h3 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .setting-copy p {
   margin: 5px 0 0;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.7;
 }
 
@@ -1756,14 +1756,14 @@ svg {
 
 .source-block strong {
   display: block;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .source-block span {
   display: block;
   margin-top: 2px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .icon.flip-x {
@@ -1800,14 +1800,14 @@ svg {
 .daily-date-display span {
   display: block;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .daily-date-display strong {
   display: block;
   margin-top: 2px;
   font-family: var(--font-display);
-  font-size: 14px;
+  font-size: 15px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1820,7 +1820,7 @@ svg {
 .daily-date-field input {
   height: 36px;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .daily-toolbar-meta {
@@ -1833,7 +1833,7 @@ svg {
 .daily-player-value {
   overflow: hidden;
   font-family: var(--font-body);
-  font-size: 19px;
+  font-size: 20px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1909,14 +1909,14 @@ svg {
 .daily-money-detail span {
   display: block;
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.55;
   text-align: right;
 }
 
 .daily-net-value {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 13px;
   text-align: right;
   white-space: nowrap;
 }
@@ -1939,7 +1939,7 @@ svg {
 .day-match-time {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .day-match-main {
@@ -1950,7 +1950,7 @@ svg {
   display: block;
   overflow: hidden;
   color: var(--text);
-  font-size: 10px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1959,11 +1959,11 @@ svg {
   display: block;
   margin-top: 3px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .day-match-row > .mono {
-  font-size: 10px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -1993,13 +1993,13 @@ svg {
 
 .daily-history-date strong {
   color: var(--text);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .daily-history-date span {
   margin-top: 2px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .daily-history-track {
@@ -2020,7 +2020,7 @@ svg {
 .daily-history-flow {
   color: var(--gold);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 13px;
   text-align: right;
 }
 
@@ -2041,14 +2041,14 @@ svg {
   border-radius: 5px;
   color: var(--muted);
   background: var(--surface-2);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .fun-stat-strip strong {
   margin-right: 3px;
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .augment-card-grid {
@@ -2085,7 +2085,7 @@ svg {
 .augment-rank {
   color: var(--muted);
   font-family: var(--font-display);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 650;
 }
 
@@ -2114,7 +2114,7 @@ svg {
 
 .augment-icon-empty {
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .augment-card-copy {
@@ -2125,7 +2125,7 @@ svg {
   display: block;
   overflow: hidden;
   color: var(--text);
-  font-size: 11px;
+  font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2134,7 +2134,7 @@ svg {
   display: block;
   margin-top: 3px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .augment-card-arrow {
@@ -2167,7 +2167,7 @@ svg {
   border-radius: 3px;
   color: var(--muted);
   background: transparent;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .segmented-control button.active {
@@ -2191,7 +2191,7 @@ svg {
 }
 
 .augment-table-name strong {
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .augment-pair-list,
@@ -2232,7 +2232,7 @@ svg {
   display: block;
   overflow: hidden;
   color: var(--text-soft);
-  font-size: 9px;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2241,7 +2241,7 @@ svg {
   display: block;
   margin-top: 2px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .fun-prismatic-grid {
@@ -2287,7 +2287,7 @@ svg {
   display: block;
   overflow: hidden;
   color: var(--text);
-  font-size: 10px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2296,7 +2296,7 @@ svg {
   display: block;
   margin-top: 2px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .augment-popularity-bar {
@@ -2326,7 +2326,7 @@ svg {
 }
 
 .augment-preference-card .profile-top strong {
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .augment-preference-list {
@@ -2356,7 +2356,7 @@ svg {
   display: block;
   overflow: hidden;
   color: var(--text);
-  font-size: 9px;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2365,7 +2365,7 @@ svg {
   display: block;
   margin-top: 1px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .augment-preference-row > .icon {
@@ -2387,7 +2387,7 @@ svg {
 .augment-modal-title h2 {
   margin: 3px 0 0;
   font-family: var(--font-display);
-  font-size: 22px;
+  font-size: 23px;
 }
 
 .augment-modal-tags {
@@ -2414,13 +2414,13 @@ svg {
 
 .augment-modal-kpis strong {
   font-family: var(--font-display);
-  font-size: 21px;
+  font-size: 22px;
 }
 
 .augment-modal-kpis span {
   margin-top: 3px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .augment-modal-player-row {
@@ -2448,14 +2448,14 @@ svg {
 
 .augment-modal-player-row strong {
   display: block;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .augment-modal-player-row span {
   display: block;
   margin-top: 2px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .augment-modal-player-row > .icon {
@@ -2529,7 +2529,7 @@ svg {
   margin-top: 12px;
   color: var(--text);
   font-family: var(--font-display);
-  font-size: 28px;
+  font-size: 29px;
   font-weight: 700;
   line-height: 1;
 }
@@ -2538,7 +2538,7 @@ svg {
   margin-left: 7px;
   color: var(--muted);
   font-family: var(--font-body);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 500;
 }
 
@@ -2566,7 +2566,7 @@ svg {
 .fun-record-teams > div > span {
   overflow: hidden;
   color: var(--muted);
-  font-size: 8px;
+  font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2575,13 +2575,13 @@ svg {
   margin-top: 3px;
   color: var(--text-soft);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .fun-vs {
   color: var(--muted-2);
   font-family: var(--font-display);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   text-align: center;
 }
@@ -2589,7 +2589,7 @@ svg {
 .fun-record-foot {
   margin-top: 14px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .fun-record-foot > span {
@@ -2624,7 +2624,7 @@ svg {
   width: 42px;
   height: 42px;
   border: 2px solid var(--surface);
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .fun-pair-record-main > div:last-child {
@@ -2638,14 +2638,14 @@ svg {
 
 .fun-pair-record-main strong {
   font-family: var(--font-display);
-  font-size: 25px;
+  font-size: 26px;
   line-height: 1;
 }
 
 .fun-pair-record-main span {
   margin-top: 4px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .fun-pair-record-names {
@@ -2654,7 +2654,7 @@ svg {
   gap: 6px;
   margin-top: 13px;
   color: var(--text-soft);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -2705,13 +2705,13 @@ svg {
 .player-duo-person .player-avatar {
   width: 27px;
   height: 27px;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .player-duo-person strong {
   overflow: hidden;
   color: var(--text-soft);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 550;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2719,7 +2719,7 @@ svg {
 
 .player-duo-people i {
   color: var(--muted-2);
-  font-size: 9px;
+  font-size: 11px;
   font-style: normal;
 }
 
@@ -2739,7 +2739,7 @@ svg {
 
 .player-duo-rate {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 14px;
   text-align: right;
 }
 
@@ -2782,7 +2782,7 @@ svg {
 .bomb-target strong {
   overflow: hidden;
   color: var(--text);
-  font-size: 10px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2790,7 +2790,7 @@ svg {
 .bomb-target span {
   margin-top: 2px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .bomb-formula {
@@ -2805,13 +2805,13 @@ svg {
 
 .bomb-formula strong {
   font-family: var(--font-display);
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .bomb-formula span {
   margin-top: 2px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .bomb-ranking-list {
@@ -2853,7 +2853,7 @@ svg {
   border-radius: 5px;
   color: var(--muted);
   font-family: var(--font-display);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -2889,7 +2889,7 @@ svg {
 .bomb-augment-pill > span {
   overflow: hidden;
   color: var(--muted);
-  font-size: 8px;
+  font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2903,13 +2903,13 @@ svg {
 .bomb-metric strong {
   color: var(--text-soft);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .bomb-metric span {
   margin-top: 2px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .bomb-score-box strong,
@@ -2920,13 +2920,13 @@ svg {
 .bomb-score-box strong {
   color: var(--coral);
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 18px;
   text-align: right;
 }
 
 .bomb-score-box > span {
   color: var(--muted);
-  font-size: 8px;
+  font-size: 10px;
   text-align: right;
 }
 
@@ -2957,7 +2957,7 @@ svg {
   color: var(--text);
   background: var(--surface-3);
   box-shadow: var(--shadow);
-  font-size: 11px;
+  font-size: 13px;
   opacity: 0;
   pointer-events: none;
   transform: translateY(8px);
@@ -3041,11 +3041,11 @@ svg {
   .brand-mark {
     width: 30px;
     height: 34px;
-    font-size: 14px;
+    font-size: 15px;
   }
 
   .brand strong {
-    font-size: 14px;
+    font-size: 15px;
   }
 
   .primary-nav {
@@ -3060,7 +3060,7 @@ svg {
     min-width: max-content;
     min-height: 36px;
     padding: 0 9px;
-    font-size: 11px;
+    font-size: 13px;
   }
 
   .nav-item .icon {
@@ -3151,7 +3151,7 @@ svg {
   }
 
   .kpi-value {
-    font-size: 24px;
+    font-size: 25px;
   }
 
   .panel-header {
@@ -3392,7 +3392,7 @@ svg {
   }
 
   .augment-modal-title h2 {
-    font-size: 18px;
+    font-size: 20px;
   }
 
   .augment-modal-kpis {
