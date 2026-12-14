@@ -1197,20 +1197,61 @@
     </button>`;
   }
 
+  function playerDuoStats() {
+    const pairs = new Map();
+    const playersById = new Map(
+      state.players.map((player) => [player.id, player])
+    );
+
+    for (const match of state.matches) {
+      if (match.settlement?.status !== "settled") continue;
+      for (const team of match.settlement.teams || []) {
+        if (team.members.length !== 2) continue;
+        const ids = team.members
+          .map((member) => member.player.id)
+          .sort((a, b) => a.localeCompare(b));
+        const key = ids.join("|");
+        const row = pairs.get(key) || {
+          ids,
+          players: ids.map((id) => playersById.get(id)).filter(Boolean),
+          games: 0,
+          wins: 0,
+        };
+        row.games += 1;
+        if (match.settlement.transfer?.winningTeamId === team.id) {
+          row.wins += 1;
+        }
+        pairs.set(key, row);
+      }
+    }
+
+    return [...pairs.values()]
+      .map((row) => ({
+        ...row,
+        winRate: row.games ? row.wins / row.games : 0,
+      }))
+      .sort(
+        (a, b) =>
+          b.winRate - a.winRate ||
+          b.games - a.games ||
+          a.ids.join("|").localeCompare(b.ids.join("|"))
+      );
+  }
+
   function pairRecordMarkup(pair, title, tone) {
     if (!pair) return "";
-    return `<button class="fun-record-card ${tone}" data-action="open-augment" data-augment-id="${pair.ids[0]}">
+    return `<article class="fun-record-card ${tone}">
       <div class="fun-record-top">
         <span class="eyebrow">${escapeHtml(title)}</span>
-        <span class="tag ${tone === "pair-best" ? "good" : "bad"}">${tone === "pair-best" ? "最高" : "最低"}</span>
+        <span class="tag ${tone === "pair-best" ? "good" : "bad"}">${tone === "pair-best" ? "红包胜率最高" : "红包胜率最低"}</span>
       </div>
       <div class="fun-pair-record-main">
-        <div class="fun-pair-record-icons">${pair.augments.map((augment) => augmentIconMarkup(augment, "large")).join("")}</div>
-        <div><strong class="${pair.winRate >= 0.5 ? "positive" : "negative"}">${formatPercent(pair.winRate, 0)}</strong><span>${pair.picks} 次 · ${pair.wins} 胜</span></div>
+        <div class="fun-pair-record-icons">${pair.players.map((player) => avatarMarkup(player, "large")).join("")}</div>
+        <div><strong class="${pair.winRate >= 0.5 ? "positive" : "negative"}">${formatPercent(pair.winRate, 0)}</strong><span>${pair.games} 次 · ${pair.wins} 胜</span></div>
       </div>
-      <div class="fun-pair-record-names">${pair.augments.map((augment) => `<span>${escapeHtml(augment.name)}</span>`).join("<i>+</i>")}</div>
-      <div class="fun-record-foot"><span>至少共同出现 2 次</span><span>查看详情 ${icon("chevron")}</span></div>
-    </button>`;
+      <div class="fun-pair-record-names">${pair.players.map((player) => `<span>${escapeHtml(player.gameName)}</span>`).join("<i>+</i>")}</div>
+      <div class="fun-record-foot"><span>${pair.games} 次组队 · 成为最高伤害队 ${pair.wins} 次</span><span>玩家双人组</span></div>
+    </article>`;
   }
 
   function renderFun() {
@@ -1278,17 +1319,13 @@
           a.ids[0] - b.ids[0]
       )
       .slice(0, 8);
-    const highestPair = [...pairCandidates].sort(
-      (a, b) =>
-        b.winRate - a.winRate ||
-        b.picks - a.picks ||
-        a.ids[0] - b.ids[0]
-    )[0];
-    const lowestPair = [...pairCandidates].sort(
+    const playerDuoRows = playerDuoStats();
+    const highestPlayerPair = playerDuoRows[0];
+    const lowestPlayerPair = [...playerDuoRows].sort(
       (a, b) =>
         a.winRate - b.winRate ||
-        b.picks - a.picks ||
-        a.ids[0] - b.ids[0]
+        b.games - a.games ||
+        a.ids.join("|").localeCompare(b.ids.join("|"))
     )[0];
     const gapHighlights = teamGapHighlights();
     const preferences = personalAugmentPreferences(entries);
@@ -1323,16 +1360,50 @@
         )}
         ${teamGapRecordMarkup(gapHighlights.widest, "队伍差距最大", "wide")}
         ${pairRecordMarkup(
-          highestPair,
-          "组合胜率最高",
+          highestPlayerPair,
+          "玩家组合胜率最高",
           "pair-best"
         )}
         ${pairRecordMarkup(
-          lowestPair,
-          "组合胜率最低",
+          lowestPlayerPair,
+          "玩家组合胜率最低",
           "pair-worst"
         )}
       </div>
+
+      <div class="section-row">
+        <div><h2>玩家双人组胜率榜</h2><p>1楼+2楼、4楼+5楼成为本局最高伤害队的比例</p></div>
+        <span class="tag blue">${playerDuoRows.length} 组</span>
+      </div>
+      <section class="panel">
+        <div class="player-duo-list">
+          ${playerDuoRows
+            .map(
+              (row, index) => `<div class="player-duo-row">
+                <span class="bomb-rank ${index === 0 ? "winner" : ""}">${String(
+                  index + 1
+                ).padStart(2, "0")}</span>
+                <div class="player-duo-people">
+                  ${row.players
+                    .map(
+                      (player) => `<span class="player-duo-person">${avatarMarkup(
+                        player
+                      )}<strong>${escapeHtml(player.gameName)}</strong></span>`
+                    )
+                    .join(`<i>+</i>`)}
+                </div>
+                <div class="player-duo-track"><span style="width:${row.winRate * 100}%"></span></div>
+                <div class="bomb-metric"><strong>${row.games}</strong><span>组队</span></div>
+                <div class="bomb-metric"><strong>${row.wins}</strong><span>最高队</span></div>
+                <strong class="player-duo-rate ${row.winRate >= 0.5 ? "positive" : "negative"}">${formatPercent(
+                  row.winRate,
+                  0
+                )}</strong>
+              </div>`
+            )
+            .join("")}
+        </div>
+      </section>
 
       <div class="section-row">
         <div><h2>谁最会炸</h2><p>俯冲轰炸、小丑学院、鲨鱼诱饵专项榜</p></div>

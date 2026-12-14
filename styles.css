@@ -2616,14 +2616,15 @@ svg {
   align-items: center;
 }
 
-.fun-pair-record-icons .augment-icon + .augment-icon {
+.fun-pair-record-icons > * + * {
   margin-left: -10px;
 }
 
-.fun-pair-record-icons .augment-icon.large {
-  width: 46px;
-  height: 46px;
+.fun-pair-record-icons .player-avatar.large {
+  width: 42px;
+  height: 42px;
   border: 2px solid var(--surface);
+  font-size: 12px;
 }
 
 .fun-pair-record-main > div:last-child {
@@ -2666,6 +2667,80 @@ svg {
 .fun-pair-record-names i {
   color: var(--muted);
   font-style: normal;
+}
+
+.player-duo-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.player-duo-row {
+  display: grid;
+  grid-template-columns: 28px minmax(240px, 1.3fr) minmax(130px, 0.8fr) 55px 62px 52px;
+  gap: 12px;
+  align-items: center;
+  min-height: 58px;
+  padding: 8px 15px;
+  border-bottom: 1px solid var(--border);
+}
+
+.player-duo-row:last-child {
+  border-bottom: 0;
+}
+
+.player-duo-people {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 7px;
+}
+
+.player-duo-person {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+
+.player-duo-person .player-avatar {
+  width: 27px;
+  height: 27px;
+  font-size: 9px;
+}
+
+.player-duo-person strong {
+  overflow: hidden;
+  color: var(--text-soft);
+  font-size: 10px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-duo-people i {
+  color: var(--muted-2);
+  font-size: 9px;
+  font-style: normal;
+}
+
+.player-duo-track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-3);
+}
+
+.player-duo-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--jade);
+}
+
+.player-duo-rate {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-align: right;
 }
 
 .bomb-target-strip {
@@ -3248,6 +3323,14 @@ svg {
     text-align: left;
   }
 
+  .player-duo-row {
+    grid-template-columns: 28px minmax(180px, 1fr) 52px 58px 48px;
+  }
+
+  .player-duo-track {
+    display: none;
+  }
+
   .bomb-target-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -3332,6 +3415,16 @@ svg {
   }
 
   .bomb-rank-row > :nth-child(5) {
+    display: none;
+  }
+
+  .player-duo-row {
+    grid-template-columns: 24px minmax(0, 1fr) 46px;
+    gap: 8px;
+    padding: 8px 11px;
+  }
+
+  .player-duo-row > .bomb-metric {
     display: none;
   }
 }
