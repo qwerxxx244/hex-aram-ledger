@@ -1147,6 +1147,72 @@
       );
   }
 
+  function teamGapHighlights() {
+    const rows = state.matches
+      .filter((match) => match.settlement?.status === "settled")
+      .map((match) => {
+        const teams = [...(match.settlement?.teams || [])].sort(
+          (a, b) => b.effectiveDamage - a.effectiveDamage
+        );
+        if (teams.length < 3) return null;
+        return {
+          match,
+          highest: teams[0],
+          middle: teams[1],
+          lowest: teams[2],
+          gap: teams[0].effectiveDamage - teams[2].effectiveDamage,
+        };
+      })
+      .filter(Boolean)
+      .sort(
+        (a, b) =>
+          a.gap - b.gap || b.match.gameCreation - a.match.gameCreation
+      );
+    if (!rows.length) return { tightest: null, widest: null };
+    return {
+      tightest: rows[0],
+      widest: [...rows].sort(
+        (a, b) =>
+          b.gap - a.gap || b.match.gameCreation - a.match.gameCreation
+      )[0],
+    };
+  }
+
+  function teamGapRecordMarkup(record, title, tone) {
+    if (!record) return "";
+    return `<button class="fun-record-card ${tone}" data-action="open-match" data-match-id="${escapeHtml(
+      record.match.id
+    )}">
+      <div class="fun-record-top">
+        <span class="eyebrow">${escapeHtml(title)}</span>
+        <span class="tag ${tone === "tight" ? "good" : "flame"}">${tone === "tight" ? "最焦灼" : "最悬殊"}</span>
+      </div>
+      <div class="fun-record-number">${formatInt(record.gap)}<small>三队有效伤害差</small></div>
+      <div class="fun-record-teams">
+        <div><span>最高 · ${escapeHtml(record.highest.label.replaceAll(" ", ""))}</span><strong>${formatInt(record.highest.effectiveDamage)}</strong></div>
+        <span class="fun-vs">VS</span>
+        <div><span>最低 · ${escapeHtml(record.lowest.label.replaceAll(" ", ""))}</span><strong>${formatInt(record.lowest.effectiveDamage)}</strong></div>
+      </div>
+      <div class="fun-record-foot"><span>${escapeHtml(formatDate(record.match.gameCreation, true))}</span><span>点击查看结算 ${icon("chevron")}</span></div>
+    </button>`;
+  }
+
+  function pairRecordMarkup(pair, title, tone) {
+    if (!pair) return "";
+    return `<button class="fun-record-card ${tone}" data-action="open-augment" data-augment-id="${pair.ids[0]}">
+      <div class="fun-record-top">
+        <span class="eyebrow">${escapeHtml(title)}</span>
+        <span class="tag ${tone === "pair-best" ? "good" : "bad"}">${tone === "pair-best" ? "最高" : "最低"}</span>
+      </div>
+      <div class="fun-pair-record-main">
+        <div class="fun-pair-record-icons">${pair.augments.map((augment) => augmentIconMarkup(augment, "large")).join("")}</div>
+        <div><strong class="${pair.winRate >= 0.5 ? "positive" : "negative"}">${formatPercent(pair.winRate, 0)}</strong><span>${pair.picks} 次 · ${pair.wins} 胜</span></div>
+      </div>
+      <div class="fun-pair-record-names">${pair.augments.map((augment) => `<span>${escapeHtml(augment.name)}</span>`).join("<i>+</i>")}</div>
+      <div class="fun-record-foot"><span>至少共同出现 2 次</span><span>查看详情 ${icon("chevron")}</span></div>
+    </button>`;
+  }
+
   function renderFun() {
     const entries = trackedAugmentEntries();
     if (!entries.length) {
@@ -1201,8 +1267,10 @@
           a.augment.name.localeCompare(b.augment.name, "zh-CN")
       )
       .slice(0, 4);
-    const pairs = augmentPairStats(entries)
-      .filter((pair) => pair.picks >= 2)
+    const pairCandidates = augmentPairStats(entries).filter(
+      (pair) => pair.picks >= 2
+    );
+    const pairs = [...pairCandidates]
       .sort(
         (a, b) =>
           b.smoothedWinRate - a.smoothedWinRate ||
@@ -1210,6 +1278,19 @@
           a.ids[0] - b.ids[0]
       )
       .slice(0, 8);
+    const highestPair = [...pairCandidates].sort(
+      (a, b) =>
+        b.winRate - a.winRate ||
+        b.picks - a.picks ||
+        a.ids[0] - b.ids[0]
+    )[0];
+    const lowestPair = [...pairCandidates].sort(
+      (a, b) =>
+        a.winRate - b.winRate ||
+        b.picks - a.picks ||
+        a.ids[0] - b.ids[0]
+    )[0];
+    const gapHighlights = teamGapHighlights();
     const preferences = personalAugmentPreferences(entries);
     const bombRows = bombPlayerStats(entries);
     const maxPrismaticPicks = Math.max(
@@ -1229,6 +1310,29 @@
           <span><strong>${averagePicks.toFixed(1)}</strong> 个 / 人 / 局</span>
         </div>
       </section>
+
+      <div class="section-row">
+        <div><h2>趣味之最</h2><p>四则来自真实对局的纪录</p></div>
+        <span class="tag gold">车队纪录</span>
+      </div>
+      <div class="fun-record-grid">
+        ${teamGapRecordMarkup(
+          gapHighlights.tightest,
+          "队伍差距最小",
+          "tight"
+        )}
+        ${teamGapRecordMarkup(gapHighlights.widest, "队伍差距最大", "wide")}
+        ${pairRecordMarkup(
+          highestPair,
+          "组合胜率最高",
+          "pair-best"
+        )}
+        ${pairRecordMarkup(
+          lowestPair,
+          "组合胜率最低",
+          "pair-worst"
+        )}
+      </div>
 
       <div class="section-row">
         <div><h2>谁最会炸</h2><p>俯冲轰炸、小丑学院、鲨鱼诱饵专项榜</p></div>

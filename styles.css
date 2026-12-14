@@ -2468,6 +2468,206 @@ svg {
   overflow: hidden;
 }
 
+.fun-record-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.fun-record-card {
+  position: relative;
+  display: block;
+  min-width: 0;
+  padding: 14px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-soft);
+  background: var(--surface);
+  text-align: left;
+  transition:
+    border-color 150ms ease,
+    background 150ms ease,
+    transform 150ms ease;
+}
+
+.fun-record-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--jade);
+}
+
+.fun-record-card.wide::before {
+  background: var(--coral);
+}
+
+.fun-record-card.pair-best::before {
+  background: var(--gold);
+}
+
+.fun-record-card.pair-worst::before {
+  background: var(--violet);
+}
+
+.fun-record-card:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+  transform: translateY(-1px);
+}
+
+.fun-record-top,
+.fun-record-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.fun-record-number {
+  margin-top: 12px;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.fun-record-number small {
+  margin-left: 7px;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: 9px;
+  font-weight: 500;
+}
+
+.fun-record-teams {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  margin-top: 13px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-2);
+}
+
+.fun-record-teams > div:last-child {
+  text-align: right;
+}
+
+.fun-record-teams span,
+.fun-record-teams strong {
+  display: block;
+}
+
+.fun-record-teams > div > span {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fun-record-teams strong {
+  margin-top: 3px;
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.fun-vs {
+  color: var(--muted-2);
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.fun-record-foot {
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 8px;
+}
+
+.fun-record-foot > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.fun-record-foot .icon {
+  width: 11px;
+  height: 11px;
+}
+
+.fun-pair-record-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.fun-pair-record-icons {
+  display: flex;
+  align-items: center;
+}
+
+.fun-pair-record-icons .augment-icon + .augment-icon {
+  margin-left: -10px;
+}
+
+.fun-pair-record-icons .augment-icon.large {
+  width: 46px;
+  height: 46px;
+  border: 2px solid var(--surface);
+}
+
+.fun-pair-record-main > div:last-child {
+  text-align: right;
+}
+
+.fun-pair-record-main strong,
+.fun-pair-record-main span {
+  display: block;
+}
+
+.fun-pair-record-main strong {
+  font-family: var(--font-display);
+  font-size: 25px;
+  line-height: 1;
+}
+
+.fun-pair-record-main span {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 8px;
+}
+
+.fun-pair-record-names {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 13px;
+  color: var(--text-soft);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.fun-pair-record-names span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fun-pair-record-names i {
+  color: var(--muted);
+  font-style: normal;
+}
+
 .bomb-target-strip {
   display: grid;
   grid-template-columns: repeat(3, minmax(150px, 0.8fr)) minmax(230px, 1.2fr);
@@ -3069,6 +3269,10 @@ svg {
 @media (max-width: 620px) {
   .augment-card-grid,
   .augment-preference-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .fun-record-grid {
     grid-template-columns: 1fr;
   }
 
