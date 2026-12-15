@@ -1140,6 +1140,7 @@
         return {
           player,
           ranking,
+          damage: Number(player.damage) || 0,
           strength: ranking
             ? heroStrengthPercentile(ranking.rank)
             : null,
@@ -1150,6 +1151,13 @@
         ? rankedPicks.reduce((sum, pick) => sum + pick.strength, 0) /
           rankedPicks.length
         : null;
+      const lobbyAverageRank = rankedPicks.length
+        ? rankedPicks.reduce((sum, pick) => sum + pick.ranking.rank, 0) /
+          rankedPicks.length
+        : null;
+      const matchDamages = matchPicks.map((pick) => pick.damage);
+      const highestDamage = Math.max(...matchDamages);
+      const lowestDamage = Math.min(...matchDamages);
 
       for (const pick of matchPicks) {
         totalPicks += 1;
@@ -1167,6 +1175,14 @@
           rankedPicks.length >= 2
             ? pick.strength - lobbyAverageStrength
             : null;
+        const relativeStatus =
+          lobbyAverageRank === null
+            ? "neutral"
+            : pick.ranking.rank < lobbyAverageRank
+              ? "advantage"
+              : pick.ranking.rank > lobbyAverageRank
+                ? "disadvantage"
+                : "neutral";
         row.rankedPicks += 1;
         row.rankTotal += pick.ranking.rank;
         row.strengthTotal += pick.strength;
@@ -1182,6 +1198,10 @@
           heroAvgDamage: pick.ranking.avgDamage,
           strength: pick.strength,
           relativeLuck,
+          relativeStatus,
+          damage: pick.damage,
+          isTopDamage: pick.damage === highestDamage,
+          isLowestDamage: pick.damage === lowestDamage,
         });
       }
     }
@@ -1206,11 +1226,47 @@
               b.rank - a.rank ||
               b.match.gameCreation - a.match.gameCreation
           )[0] || null;
+        const disadvantagePicks = picks.filter(
+          (pick) => pick.relativeStatus === "disadvantage"
+        );
+        const advantagePicks = picks.filter(
+          (pick) => pick.relativeStatus === "advantage"
+        );
+        const comebackPicks = disadvantagePicks
+          .filter((pick) => pick.isTopDamage)
+          .sort(
+            (a, b) =>
+              a.relativeLuck - b.relativeLuck ||
+              b.match.gameCreation - a.match.gameCreation
+          );
+        const collapsePicks = advantagePicks
+          .filter((pick) => pick.isLowestDamage)
+          .sort(
+            (a, b) =>
+              b.relativeLuck - a.relativeLuck ||
+              b.match.gameCreation - a.match.gameCreation
+          );
         return {
           ...row,
           picks,
           bestPick,
           worstPick,
+          comeback: {
+            count: comebackPicks.length,
+            opportunities: disadvantagePicks.length,
+            rate: disadvantagePicks.length
+              ? comebackPicks.length / disadvantagePicks.length
+              : 0,
+            representative: comebackPicks[0] || null,
+          },
+          collapse: {
+            count: collapsePicks.length,
+            opportunities: advantagePicks.length,
+            rate: advantagePicks.length
+              ? collapsePicks.length / advantagePicks.length
+              : 0,
+            representative: collapsePicks[0] || null,
+          },
           avgRank: row.rankTotal / row.rankedPicks,
           luckScore: row.strengthTotal / row.rankedPicks,
           relativeLuck: row.relativePicks
@@ -1235,9 +1291,24 @@
         a.player.gameName.localeCompare(b.player.gameName, "zh-CN")
     );
 
+    const comebackRanking = [...rows].sort(
+      (a, b) =>
+        b.comeback.count - a.comeback.count ||
+        b.comeback.rate - a.comeback.rate ||
+        a.player.gameName.localeCompare(b.player.gameName, "zh-CN")
+    );
+    const collapseRanking = [...rows].sort(
+      (a, b) =>
+        b.collapse.count - a.collapse.count ||
+        b.collapse.rate - a.collapse.rate ||
+        a.player.gameName.localeCompare(b.player.gameName, "zh-CN")
+    );
+
     return {
       rows,
       relativeRanking,
+      comebackRanking,
+      collapseRanking,
       completeMatches,
       totalPicks,
       matchedPicks,
@@ -1321,6 +1392,152 @@
         </table>
       </div>
     </div>`;
+  }
+
+  function turnoverPanelMarkup({
+    kind,
+    title,
+    subtitle,
+    badge,
+    metricKey,
+    opportunityLabel,
+    countLabel,
+    exampleLabel,
+    ruleText,
+    ranking,
+  }) {
+    const leader = ranking[0] || null;
+    const leaderMetric = leader?.[metricKey] || null;
+    const hasLeader = Boolean(leader && leaderMetric?.count > 0);
+    const toneClass = kind === "comeback" ? "comeback" : "collapse";
+    const tagTone = kind === "comeback" ? "good" : "bad";
+    const representative = leaderMetric?.representative || null;
+    const remainingRows = hasLeader ? ranking.slice(1) : [];
+
+    return `<section class="panel turnover-panel ${toneClass}" data-turnover="${escapeHtml(
+      kind
+    )}">
+      <div class="panel-header">
+        <div class="panel-title">
+          <h2>${escapeHtml(title)}</h2>
+          <p>${escapeHtml(subtitle)}</p>
+        </div>
+        <span class="tag ${tagTone}">${escapeHtml(badge)}</span>
+      </div>
+      ${
+        hasLeader
+          ? `<div class="turnover-leader ${toneClass}">
+              <button class="turnover-leader-person" data-action="open-player" data-player-id="${escapeHtml(
+                leader.player.id
+              )}">
+                ${avatarMarkup(leader.player, "large")}
+                <span class="turnover-leader-copy">
+                  <em>${escapeHtml(opportunityLabel)}局中${escapeHtml(
+                    countLabel
+                  )}最多</em>
+                  <strong>${escapeHtml(leader.player.gameName)}</strong>
+                  <small>${leaderMetric.opportunities} 局${escapeHtml(
+                    opportunityLabel
+                  )} · ${leaderMetric.count} 次${escapeHtml(countLabel)}</small>
+                </span>
+              </button>
+              <div class="turnover-leader-score">
+                <strong>${leaderMetric.count}</strong>
+                <span>次${escapeHtml(countLabel)}</span>
+                <em>${formatPercent(leaderMetric.rate, 1)}</em>
+              </div>
+            </div>
+            ${
+              representative
+                ? `<button class="turnover-example" data-action="open-match" data-match-id="${escapeHtml(
+                    representative.match.id
+                  )}">
+                    ${championIconMarkup(representative.player)}
+                    <span class="turnover-example-copy">
+                      <em>${escapeHtml(exampleLabel)} · ${escapeHtml(
+                        formatDate(representative.match.gameCreation, true)
+                      )}</em>
+                      <strong>${escapeHtml(representative.hero)}</strong>
+                      <small>全榜 #${formatInt(
+                        representative.rank
+                      )} · 相对运势 ${formatSigned(
+                        representative.relativeLuck
+                      )} · 个人伤害 ${formatInt(representative.damage)}</small>
+                    </span>
+                    ${icon("chevron")}
+                  </button>`
+                : ""
+            }
+            <div class="turnover-ranking-list">
+              ${remainingRows
+                .map((row, index) => {
+                  const metric = row[metricKey];
+                  return `<button class="turnover-row" data-action="open-player" data-player-id="${escapeHtml(
+                    row.player.id
+                  )}">
+                    <span class="bomb-rank">${String(index + 2).padStart(
+                      2,
+                      "0"
+                    )}</span>
+                    ${playerCell(
+                      row.player,
+                      `${metric.opportunities} 局${opportunityLabel}`
+                    )}
+                    <span class="turnover-row-count">
+                      <strong>${metric.count}</strong>
+                      <span>次${escapeHtml(countLabel)}</span>
+                    </span>
+                    <strong class="turnover-row-rate">${formatPercent(
+                      metric.rate,
+                      1
+                    )}</strong>
+                    ${icon("chevron")}
+                  </button>`;
+                })
+                .join("")}
+            </div>`
+          : `<div class="empty-state"><div class="empty-icon">${icon(
+              "target"
+            )}</div><strong>还没有人触发这项纪录</strong><span>后续完整五人局会自动累计。</span></div>`
+      }
+      <div class="panel-footer">
+        <span>${escapeHtml(ruleText)}</span>
+        <span class="tag ${tagTone}">${escapeHtml(badge)}</span>
+      </div>
+    </section>`;
+  }
+
+  function turnoverBoardMarkup(luck) {
+    return `<div class="section-row">
+        <div><h2>逆风翻盘与优势被翻</h2><p>相对运势延伸 · 按个人原始伤害在五人中的名次判定，不套用 3 楼双倍</p></div>
+        <span class="tag blue">相对运势延伸</span>
+      </div>
+      <div class="turnover-board-grid">
+        ${turnoverPanelMarkup({
+          kind: "comeback",
+          title: "逆风翻盘王",
+          subtitle: "英雄相对劣势，个人伤害仍排五人第一",
+          badge: "翻盘榜",
+          metricKey: "comeback",
+          opportunityLabel: "相对劣势",
+          countLabel: "翻盘",
+          exampleLabel: "最逆风一局",
+          ruleText: "判定：相对运势 < 0 且个人伤害五人最高",
+          ranking: luck.comebackRanking,
+        })}
+        ${turnoverPanelMarkup({
+          kind: "collapse",
+          title: "优势被翻王",
+          subtitle: "英雄相对占优，个人伤害却排五人倒数第一",
+          badge: "翻车榜",
+          metricKey: "collapse",
+          opportunityLabel: "相对优势",
+          countLabel: "垫底",
+          exampleLabel: "最大优势翻车",
+          ruleText: "判定：相对运势 > 0 且个人伤害五人最低",
+          ranking: luck.collapseRanking,
+        })}
+      </div>`;
   }
 
   function heroLuckMarkup(luck) {
@@ -1487,7 +1704,8 @@
             }</small>
           </div>
         </aside>
-      </div>`;
+      </div>
+      ${turnoverBoardMarkup(luck)}`;
   }
 
   function bombPlayerStats(entries) {
