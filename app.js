@@ -2,6 +2,18 @@
   const Core = window.HexCore;
   const RAW = window.LCU_DATA;
   const AUGMENT_LIST = window.AUGMENT_DATA?.augments || [];
+  const HERO_RANKING_DATA = window.HEXDATA_HERO_RANKINGS || {};
+  const HERO_RANKING_ROWS = Array.isArray(HERO_RANKING_DATA.rankings)
+    ? HERO_RANKING_DATA.rankings
+    : [];
+  const HERO_RANKING_BY_NAME = new Map(
+    HERO_RANKING_ROWS.map((row) => [
+      String(row.hero || "").trim(),
+      row,
+    ])
+  );
+  const HERO_RANKING_COUNT =
+    Number(HERO_RANKING_DATA.count) || HERO_RANKING_ROWS.length;
   const AUGMENT_BY_ID = new Map(
     AUGMENT_LIST.map((augment) => [Number(augment.id), augment])
   );
@@ -35,6 +47,7 @@
     ledgerPlayer: "all",
     dailyDate: "",
     augmentRarity: "all",
+    luckExpandedPlayer: "",
   };
 
   let state = loadState();
@@ -164,6 +177,13 @@
 
   function formatPercent(value, digits = 0) {
     return `${((Number(value) || 0) * 100).toFixed(digits)}%`;
+  }
+
+  function formatSigned(value, digits = 1) {
+    const number = Number(value) || 0;
+    const threshold = 0.5 * 10 ** -digits;
+    if (Math.abs(number) < threshold) return (0).toFixed(digits);
+    return `${number > 0 ? "+" : ""}${number.toFixed(digits)}`;
   }
 
   function formatDuration(seconds) {
@@ -1078,6 +1098,398 @@
       .sort((a, b) => b.games - a.games);
   }
 
+  function heroStrengthPercentile(rank, total = HERO_RANKING_COUNT) {
+    const count = Number(total) || 0;
+    const numericRank = Number(rank) || 0;
+    if (!numericRank || count < 2) return 0;
+    return Math.max(
+      0,
+      Math.min(100, ((count - numericRank) / (count - 1)) * 100)
+    );
+  }
+
+  function heroLuckStats() {
+    const rowsById = new Map(
+      state.players.map((player) => [
+        player.id,
+        {
+          player,
+          games: 0,
+          rankedPicks: 0,
+          unrankedPicks: 0,
+          rankTotal: 0,
+          strengthTotal: 0,
+          relativeTotal: 0,
+          relativePicks: 0,
+          picks: [],
+        },
+      ])
+    );
+    let completeMatches = 0;
+    let totalPicks = 0;
+    let matchedPicks = 0;
+
+    for (const match of state.matches) {
+      const players = trackedPlayers(match);
+      if (players.length !== 5) continue;
+      completeMatches += 1;
+
+      const matchPicks = players.map((player) => {
+        const heroName = String(player.championName || "").trim();
+        const ranking = HERO_RANKING_BY_NAME.get(heroName) || null;
+        return {
+          player,
+          ranking,
+          strength: ranking
+            ? heroStrengthPercentile(ranking.rank)
+            : null,
+        };
+      });
+      const rankedPicks = matchPicks.filter((pick) => pick.ranking);
+      const lobbyAverageStrength = rankedPicks.length
+        ? rankedPicks.reduce((sum, pick) => sum + pick.strength, 0) /
+          rankedPicks.length
+        : null;
+
+      for (const pick of matchPicks) {
+        totalPicks += 1;
+        const row = rowsById.get(pick.player.id);
+        if (!row) continue;
+        row.games += 1;
+
+        if (!pick.ranking) {
+          row.unrankedPicks += 1;
+          continue;
+        }
+
+        matchedPicks += 1;
+        const relativeLuck =
+          rankedPicks.length >= 2
+            ? pick.strength - lobbyAverageStrength
+            : null;
+        row.rankedPicks += 1;
+        row.rankTotal += pick.ranking.rank;
+        row.strengthTotal += pick.strength;
+        if (relativeLuck !== null) {
+          row.relativeTotal += relativeLuck;
+          row.relativePicks += 1;
+        }
+        row.picks.push({
+          match,
+          player: pick.player,
+          hero: pick.player.championName || pick.ranking.hero,
+          rank: pick.ranking.rank,
+          heroAvgDamage: pick.ranking.avgDamage,
+          strength: pick.strength,
+          relativeLuck,
+        });
+      }
+    }
+
+    const rows = [...rowsById.values()]
+      .filter((row) => row.rankedPicks > 0)
+      .map((row) => {
+        const picks = [...row.picks].sort(
+          (a, b) =>
+            b.match.gameCreation - a.match.gameCreation ||
+            a.rank - b.rank
+        );
+        const bestPick =
+          [...picks].sort(
+            (a, b) =>
+              a.rank - b.rank ||
+              b.match.gameCreation - a.match.gameCreation
+          )[0] || null;
+        const worstPick =
+          [...picks].sort(
+            (a, b) =>
+              b.rank - a.rank ||
+              b.match.gameCreation - a.match.gameCreation
+          )[0] || null;
+        return {
+          ...row,
+          picks,
+          bestPick,
+          worstPick,
+          avgRank: row.rankTotal / row.rankedPicks,
+          luckScore: row.strengthTotal / row.rankedPicks,
+          relativeLuck: row.relativePicks
+            ? row.relativeTotal / row.relativePicks
+            : 0,
+        };
+      })
+      .sort(
+        (a, b) =>
+          b.luckScore - a.luckScore ||
+          b.relativeLuck - a.relativeLuck ||
+          a.avgRank - b.avgRank ||
+          b.rankedPicks - a.rankedPicks ||
+          a.player.gameName.localeCompare(b.player.gameName, "zh-CN")
+      );
+
+    const relativeRanking = [...rows].sort(
+      (a, b) =>
+        b.relativeLuck - a.relativeLuck ||
+        b.luckScore - a.luckScore ||
+        a.avgRank - b.avgRank ||
+        a.player.gameName.localeCompare(b.player.gameName, "zh-CN")
+    );
+
+    return {
+      rows,
+      relativeRanking,
+      completeMatches,
+      totalPicks,
+      matchedPicks,
+      unrankedPicks: totalPicks - matchedPicks,
+      heroCount: HERO_RANKING_COUNT,
+      source: HERO_RANKING_DATA.source || {},
+    };
+  }
+
+  function luckRelativeTone(value) {
+    if (value > 0.05) return "positive";
+    if (value < -0.05) return "negative";
+    return "muted";
+  }
+
+  function heroLuckDetailMarkup(row, heroCount) {
+    return `<div class="luck-detail">
+      <div class="luck-detail-summary">
+        <span><em>最欧一局</em><strong>${escapeHtml(
+          row.bestPick?.hero || "未知英雄"
+        )}</strong>全榜第 ${formatInt(row.bestPick?.rank)} 名</span>
+        <span><em>最非一局</em><strong>${escapeHtml(
+          row.worstPick?.hero || "未知英雄"
+        )}</strong>全榜第 ${formatInt(row.worstPick?.rank)} 名</span>
+        <span><em>样本</em><strong>${row.rankedPicks}</strong> 局全部上榜${
+          row.unrankedPicks
+            ? `，另有 ${row.unrankedPicks} 次未上榜`
+            : ""
+        }</span>
+      </div>
+      <div class="luck-pick-scroll">
+        <table class="data-table luck-pick-table">
+          <thead>
+            <tr>
+              <th>时间</th>
+              <th>英雄</th>
+              <th class="text-right">全榜名次</th>
+              <th class="text-right">强度百分位</th>
+              <th class="text-right">相对运势</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${row.picks
+              .map(
+                (pick) => `<tr class="clickable-row" data-action="open-match" data-match-id="${escapeHtml(
+                  pick.match.id
+                )}">
+                  <td class="mono">${escapeHtml(
+                    formatDate(pick.match.gameCreation, true)
+                  )}</td>
+                  <td>
+                    <div class="luck-hero-cell">
+                      ${championIconMarkup(pick.player)}
+                      <div>
+                        <strong>${escapeHtml(pick.hero)}</strong>
+                        <span>场均伤害 ${formatInt(pick.heroAvgDamage)}</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="text-right mono">#${formatInt(
+                    pick.rank
+                  )} / ${heroCount}</td>
+                  <td class="text-right">
+                    <strong class="mono ${
+                      pick.strength >= 50 ? "positive" : "negative"
+                    }">${pick.strength.toFixed(1)}</strong>
+                  </td>
+                  <td class="text-right">
+                    <strong class="mono ${luckRelativeTone(
+                      pick.relativeLuck
+                    )}">${
+                      pick.relativeLuck === null
+                        ? "--"
+                        : formatSigned(pick.relativeLuck)
+                    }</strong>
+                  </td>
+                </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+  }
+
+  function heroLuckMarkup(luck) {
+    const version = luck.source.version
+      ? `v${luck.source.version}`
+      : "当前榜单";
+    const updatedDate = luck.source.updatedAt
+      ? String(luck.source.updatedAt).slice(0, 10)
+      : "";
+    const sourceBits = [version, updatedDate ? `更新 ${updatedDate}` : ""]
+      .filter(Boolean)
+      .join(" · ");
+    const heroBadge = luck.heroCount ? `${luck.heroCount} 名英雄` : "暂无榜单";
+
+    if (!luck.rows.length) {
+      return `<div class="section-row">
+        <div><h2>英雄运势榜</h2><p>根据 Hexdata 英雄平均伤害排行统计完整五人局</p></div>
+        <span class="tag gold">${heroBadge}</span>
+      </div>
+      <section class="panel"><div class="empty-state"><strong>还没有可匹配的英雄运势数据</strong><span>需要完整五人局，并让英雄名与 Hexdata 榜单匹配。</span></div></section>`;
+    }
+
+    const maxRelativeLuck = Math.max(
+      1,
+      ...luck.relativeRanking.map((row) => Math.abs(row.relativeLuck))
+    );
+    const relativeWidth = (value) => {
+      const width = Math.abs(Number(value) || 0);
+      if (width < 0.05) return 0;
+      return Math.min(50, Math.max(3, (width / maxRelativeLuck) * 50));
+    };
+    const sourceLink =
+      luck.source.url && luck.source.name
+        ? `<a class="luck-source-link" href="${escapeHtml(
+            luck.source.url
+          )}" target="_blank" rel="noreferrer">数据来源：${escapeHtml(
+            luck.source.name
+          )} 英雄平均伤害榜</a>`
+        : "";
+
+    return `<div class="section-row">
+        <div><h2>英雄运势榜</h2><p>谁最幸运 / 谁最倒霉 · 只统计完整五人红包局，不把胜负和红包结果混入抽英雄运气</p></div>
+        <span class="tag gold">${heroBadge} · ${escapeHtml(version)}</span>
+      </div>
+      <div class="luck-board-grid">
+        <section class="panel luck-main-panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <h2>全英雄幸运值</h2>
+              <p>主榜 · ${luck.completeMatches} 局完整五人局，${luck.matchedPicks}/${luck.totalPicks} 次英雄已匹配</p>
+            </div>
+            <span class="tag gold">主排行</span>
+          </div>
+          <div class="luck-ranking-list">
+            ${luck.rows
+              .map((row, index) => {
+                const expanded = ui.luckExpandedPlayer === row.player.id;
+                const isBest = index === 0;
+                const isWorst = index === luck.rows.length - 1;
+                const subtitle = isBest
+                  ? "最幸运"
+                  : isWorst
+                    ? "最倒霉"
+                    : `全局第 ${index + 1} 名`;
+                return `<div class="luck-player-block${
+                  expanded ? " expanded" : ""
+                }">
+                  <button class="luck-player-row" data-action="toggle-luck-player" data-player-id="${escapeHtml(
+                    row.player.id
+                  )}" aria-expanded="${expanded}">
+                    <span class="bomb-rank ${
+                      isBest ? "winner" : isWorst ? "loser" : ""
+                    }">${String(index + 1).padStart(2, "0")}</span>
+                    ${playerCell(
+                      row.player,
+                      `${subtitle} · ${row.rankedPicks} 局样本`
+                    )}
+                    <div class="luck-player-score">
+                      <strong class="${
+                        row.luckScore >= 50 ? "positive" : "negative"
+                      }">${row.luckScore.toFixed(1)}</strong>
+                      <span>全局强度</span>
+                      <div class="luck-score-track"><span style="width:${Math.max(
+                        0,
+                        Math.min(100, row.luckScore)
+                      )}%"></span></div>
+                    </div>
+                    <div class="luck-player-metric luck-player-relative">
+                      <strong class="${luckRelativeTone(
+                        row.relativeLuck
+                      )}">${formatSigned(row.relativeLuck)}</strong>
+                      <span>相对运势</span>
+                    </div>
+                    <div class="luck-player-metric luck-player-average">
+                      <strong>${row.avgRank.toFixed(1)}</strong>
+                      <span>平均名次</span>
+                    </div>
+                    <span class="luck-player-chevron">${icon("chevron")}</span>
+                  </button>
+                  ${expanded ? heroLuckDetailMarkup(row, luck.heroCount) : ""}
+                </div>`;
+              })
+              .join("")}
+          </div>
+          <div class="panel-footer">
+            <span>点击任意玩家，展开全部 ${luck.completeMatches} 局英雄选择。</span>
+            <span class="tag ${luck.unrankedPicks ? "bad" : "good"}">${
+              luck.unrankedPicks
+                ? `${luck.unrankedPicks} 次未上榜`
+                : "全部匹配"
+            }</span>
+          </div>
+        </section>
+
+        <aside class="panel luck-relative-panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <h2>当局相对运势</h2>
+              <p>副榜 · 自己强度百分位 - 本局五人平均</p>
+            </div>
+            <span class="tag blue">副排行</span>
+          </div>
+          <div class="luck-relative-list">
+            ${luck.relativeRanking
+              .map((row, index) => {
+                const tone = luckRelativeTone(row.relativeLuck);
+                return `<div class="luck-relative-row">
+                  <span class="bomb-rank ${
+                    index === 0 ? "winner" : ""
+                  }">${String(index + 1).padStart(2, "0")}</span>
+                  <div class="luck-relative-person">
+                    ${avatarMarkup(row.player)}
+                    <strong>${escapeHtml(row.player.gameName)}</strong>
+                  </div>
+                  <div class="luck-relative-track" aria-hidden="true">
+                    <span class="${tone}" style="--relative-width:${relativeWidth(
+                      row.relativeLuck
+                    ).toFixed(1)}%"></span>
+                  </div>
+                  <strong class="luck-relative-value ${tone}">${formatSigned(
+                    row.relativeLuck
+                  )}</strong>
+                </div>`;
+              })
+              .join("")}
+          </div>
+          <div class="luck-method-note">
+            <div class="luck-formula-line">
+              <span>全局幸运值</span>
+              <code>(英雄总数 - 名次) / (英雄总数 - 1) × 100</code>
+            </div>
+            <div class="luck-formula-line">
+              <span>相对运势</span>
+              <code>自己百分位 - 当局五人平均百分位</code>
+            </div>
+            <p>全局值越高，长期抽到的英雄输出上限越高；相对值大于 0，说明平均比同桌人占英雄便宜。</p>
+            ${sourceLink}
+            <small>${escapeHtml(sourceBits)}${
+              luck.source.medianAvgDamage
+                ? ` · 榜单中位场均伤害 ${formatInt(
+                    luck.source.medianAvgDamage
+                  )}`
+                : ""
+            }</small>
+          </div>
+        </aside>
+      </div>`;
+  }
+
   function bombPlayerStats(entries) {
     const analyses = analysisMap();
     const players = new Map();
@@ -1330,6 +1742,7 @@
     const gapHighlights = teamGapHighlights();
     const preferences = personalAugmentPreferences(entries);
     const bombRows = bombPlayerStats(entries);
+    const luck = heroLuckStats();
     const maxPrismaticPicks = Math.max(
       ...prismaticStats.map((row) => row.picks),
       1
@@ -1347,6 +1760,8 @@
           <span><strong>${averagePicks.toFixed(1)}</strong> 个 / 人 / 局</span>
         </div>
       </section>
+
+      ${heroLuckMarkup(luck)}
 
       <div class="section-row">
         <div><h2>趣味之最</h2><p>四则来自真实对局的纪录</p></div>
@@ -2403,6 +2818,12 @@
     if (action === "open-augment") openAugmentModal(actionEl.dataset.augmentId);
     if (action === "augment-rarity") {
       ui.augmentRarity = actionEl.dataset.rarity || "all";
+      render();
+    }
+    if (action === "toggle-luck-player") {
+      const playerId = actionEl.dataset.playerId || "";
+      ui.luckExpandedPlayer =
+        ui.luckExpandedPlayer === playerId ? "" : playerId;
       render();
     }
     if (action === "close-modal") closeModal();

@@ -2051,6 +2051,334 @@ svg {
   font-size: 13px;
 }
 
+.luck-board-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.75fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.luck-board-grid > .panel + .panel {
+  margin-top: 0;
+}
+
+.luck-main-panel,
+.luck-relative-panel {
+  overflow: hidden;
+}
+
+.luck-ranking-list,
+.luck-relative-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.luck-player-block {
+  border-bottom: 1px solid var(--border);
+}
+
+.luck-player-block:last-child {
+  border-bottom: 0;
+}
+
+.luck-player-row {
+  display: grid;
+  grid-template-columns:
+    30px minmax(170px, 1.35fr) minmax(100px, 0.72fr)
+    82px 80px 20px;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  min-height: 76px;
+  padding: 10px 15px;
+  border: 0;
+  color: var(--text-soft);
+  background: transparent;
+  text-align: left;
+  transition: background 150ms ease;
+}
+
+.luck-player-row:hover,
+.luck-player-row[aria-expanded="true"] {
+  background: var(--surface-2);
+}
+
+.bomb-rank.loser {
+  color: var(--coral);
+  border-color: rgba(255, 113, 109, 0.32);
+  background: var(--coral-soft);
+}
+
+.luck-player-score strong,
+.luck-player-score span,
+.luck-player-metric strong,
+.luck-player-metric span {
+  display: block;
+  text-align: right;
+}
+
+.luck-player-score strong {
+  font-family: var(--font-display);
+  font-size: 21px;
+  line-height: 1.1;
+}
+
+.luck-player-score span,
+.luck-player-metric span {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.luck-score-track {
+  height: 4px;
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--surface-3);
+}
+
+.luck-score-track span {
+  display: block;
+  height: 100%;
+  margin: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--blue), var(--jade));
+}
+
+.luck-player-metric strong {
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.luck-player-chevron {
+  color: var(--muted-2);
+  transition: transform 150ms ease;
+}
+
+.luck-player-row[aria-expanded="true"] .luck-player-chevron {
+  transform: rotate(90deg);
+}
+
+.luck-detail {
+  padding: 0 15px 15px 57px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.luck-detail-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding: 12px 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.luck-detail-summary span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.luck-detail-summary em {
+  color: var(--muted-2);
+  font-style: normal;
+}
+
+.luck-detail-summary strong {
+  color: var(--text-soft);
+  font-size: 12px;
+}
+
+.luck-pick-scroll {
+  max-height: 360px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.luck-pick-scroll .data-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-2);
+}
+
+.luck-pick-table td {
+  height: 50px;
+  padding: 7px 10px;
+}
+
+.luck-hero-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+
+.luck-hero-cell .champion-icon {
+  width: 30px;
+  height: 30px;
+}
+
+.luck-hero-cell div {
+  min-width: 0;
+}
+
+.luck-hero-cell strong,
+.luck-hero-cell span {
+  display: block;
+}
+
+.luck-hero-cell strong {
+  color: var(--text-soft);
+  font-size: 12px;
+}
+
+.luck-hero-cell span {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.luck-relative-row {
+  display: grid;
+  grid-template-columns: 27px minmax(92px, 1fr) minmax(52px, 0.55fr) 48px;
+  gap: 8px;
+  align-items: center;
+  min-height: 54px;
+  padding: 8px 13px;
+  border-bottom: 1px solid var(--border);
+}
+
+.luck-relative-row:last-child {
+  border-bottom: 0;
+}
+
+.luck-relative-person {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 7px;
+}
+
+.luck-relative-person .player-avatar {
+  width: 27px;
+  height: 27px;
+  font-size: 11px;
+}
+
+.luck-relative-person strong {
+  overflow: hidden;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.luck-relative-track {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-3);
+}
+
+.luck-relative-track::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: 50%;
+  z-index: 1;
+  width: 1px;
+  height: 12px;
+  background: var(--border-strong);
+}
+
+.luck-relative-track span {
+  position: absolute;
+  top: 0;
+  width: var(--relative-width);
+  height: 100%;
+  border-radius: 3px;
+}
+
+.luck-relative-track span.positive {
+  left: 50%;
+  background: var(--jade);
+}
+
+.luck-relative-track span.negative {
+  right: 50%;
+  background: var(--coral);
+}
+
+.luck-relative-track span.muted {
+  display: none;
+}
+
+.luck-relative-value {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  text-align: right;
+}
+
+.luck-method-note {
+  padding: 13px 14px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.luck-formula-line {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.luck-formula-line span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.luck-formula-line code {
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: normal;
+}
+
+.luck-method-note p {
+  margin: 10px 0 8px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.luck-source-link {
+  display: inline-block;
+  color: var(--blue);
+  font-size: 11px;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.luck-source-link:hover {
+  text-decoration: underline;
+}
+
+.luck-method-note small {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted-2);
+  font-size: 10px;
+}
+
 .augment-card-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -3273,6 +3601,10 @@ svg {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
+  .luck-board-grid {
+    grid-template-columns: 1fr;
+  }
+
   .augment-preference-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -3353,6 +3685,39 @@ svg {
   .augment-card-grid,
   .augment-preference-grid {
     grid-template-columns: 1fr;
+  }
+
+  .luck-player-row {
+    grid-template-columns: 24px minmax(0, 1fr) 72px 16px;
+    gap: 8px;
+    padding: 9px 11px;
+  }
+
+  .luck-player-row .luck-player-relative,
+  .luck-player-row .luck-player-average {
+    display: none;
+  }
+
+  .luck-player-score strong {
+    font-size: 18px;
+  }
+
+  .luck-detail {
+    padding: 0 10px 12px;
+  }
+
+  .luck-detail-summary {
+    gap: 6px 12px;
+  }
+
+  .luck-relative-row {
+    grid-template-columns: 24px minmax(0, 1fr) 48px;
+    gap: 7px;
+    padding: 8px 11px;
+  }
+
+  .luck-relative-track {
+    display: none;
   }
 
   .fun-record-grid {
