@@ -345,8 +345,23 @@
   }
 
   function resultBadge(match, compact = false) {
-    const win = match.trackedTeamId === match.winningTeamId;
-    return `<span class="tag ${win ? "good" : "bad"}">${win ? (compact ? "胜" : "本队胜") : compact ? "负" : "本队负"}</span>`;
+    if (match.settlement?.status !== "settled") {
+      return `<span class="tag">未结算</span>`;
+    }
+    const winningTeam = (match.settlement.teams || []).find(
+      (team) => team.id === match.settlement.transfer?.winningTeamId
+    );
+    const label = compact
+      ? "红包已结"
+      : `红包最高队 · ${winningTeam?.label || "未知"}`;
+    return `<span class="tag good">${escapeHtml(label)}</span>`;
+  }
+
+  function playerRedPacketBadge(match, playerId) {
+    const result = playerRedPacketResult(match, playerId);
+    if (!result) return `<span class="tag">未结算</span>`;
+    const label = result.win ? "红包胜" : "红包负";
+    return `<span class="tag ${result.win ? "good" : "bad"}">${label}</span>`;
   }
 
   function formTrend(form) {
@@ -398,10 +413,8 @@
     const currentStats = stats.find(
       (player) => player.id === state.account.puuid
     );
-    const winCount = currentStats
-      ? Math.round(currentStats.stats.winRate * currentStats.stats.games)
-      : 0;
-    const currentGames = currentStats?.stats.games || 0;
+    const winCount = currentStats?.stats.wins || 0;
+    const currentGames = currentStats?.stats.decidedGames || 0;
     const topPlayer = stats[0];
     const topNet = [...stats].sort((a, b) => b.stats.net - a.stats.net);
     const maxNet = Math.max(...topNet.map((player) => Math.abs(player.stats.net)), 1);
@@ -427,9 +440,9 @@
           <div class="kpi-note">${topPlayer ? `${getTier(topPlayer.stats.rating).label} 级 · ${topPlayer.stats.games} 局样本` : "等待对局数据"}</div>
         </article>
         <article class="kpi-card">
-          <div class="kpi-card-head"><span>车队胜率</span><span class="kpi-icon coral">${icon("target")}</span></div>
+          <div class="kpi-card-head"><span>当前账号红包胜率</span><span class="kpi-icon coral">${icon("target")}</span></div>
           <div class="kpi-value">${formatPercent(currentGames ? winCount / currentGames : 0, 1)}</div>
-          <div class="kpi-note">${winCount} 胜 / ${currentGames} 局</div>
+          <div class="kpi-note">${winCount} 次收红包 / ${currentGames} 局已结算</div>
         </article>
       </div>
 
@@ -455,7 +468,7 @@
           <section class="panel">
             <div class="table-shell">
               <table class="data-table">
-                <thead><tr><th>时间</th><th>结果</th><th>成员</th><th>伤害王</th><th>评分第一</th><th class="text-right">红包流水</th><th></th></tr></thead>
+                <thead><tr><th>时间</th><th>红包结果</th><th>成员</th><th>伤害王</th><th>评分第一</th><th class="text-right">红包流水</th><th></th></tr></thead>
                 <tbody>
                   ${state.matches.slice(0, 6).map((match) => renderRecentMatchRow(match)).join("")}
                 </tbody>
@@ -605,7 +618,7 @@
       <section class="panel">
         <div class="table-shell">
           <table class="data-table">
-            <thead><tr><th>时间</th><th>结果</th><th>阵容</th><th>伤害王</th><th>评分第一</th><th class="text-right">总伤害</th><th class="text-right">流水</th><th></th></tr></thead>
+            <thead><tr><th>时间</th><th>红包结果</th><th>阵容</th><th>伤害王</th><th>评分第一</th><th class="text-right">总伤害</th><th class="text-right">流水</th><th></th></tr></thead>
             <tbody id="matches-table-body">${renderMatchTableRows(matches)}</tbody>
           </table>
         </div>
@@ -723,7 +736,7 @@
       <section class="panel">
         <div class="table-shell">
           <table class="data-table">
-            <thead><tr><th>时间</th><th>结果</th><th>参与成员</th><th>三队有效伤害</th><th class="text-right">本局流水</th><th></th></tr></thead>
+            <thead><tr><th>时间</th><th>红包结果</th><th>参与成员</th><th>三队有效伤害</th><th class="text-right">本局流水</th><th></th></tr></thead>
             <tbody>${state.matches
               .map((match) => {
                 const sorted = trackedPlayers(match).slice().sort((a, b) => b.damage - a.damage);
@@ -1000,17 +1013,26 @@
   function trackedAugmentEntries() {
     const entries = [];
     for (const match of state.matches) {
-      for (const player of trackedPlayers(match)) {
+      const players = trackedPlayers(match);
+      if (
+        players.length !== 5 ||
+        match.settlement?.status !== "settled"
+      ) {
+        continue;
+      }
+      for (const player of players) {
         const augmentIds = (player.augments || [])
           .map(Number)
           .filter((id) => id > 0);
         if (!augmentIds.length) continue;
+        const redPacketResult = playerRedPacketResult(match, player.id);
+        if (!redPacketResult) continue;
         entries.push({
           match,
           player,
           augmentIds,
           augments: augmentIds.map(augmentMeta),
-          win: Boolean(player.win),
+          win: redPacketResult.win,
         });
       }
     }
@@ -1318,6 +1340,120 @@
     };
   }
 
+  function playerRedPacketResult(match, playerId) {
+    const settlement =
+      match.settlement?.status
+        ? match.settlement
+        : Core.settleMatch(match, state.settings);
+    if (
+      settlement?.status !== "settled" ||
+      !settlement.transfer?.winningTeamId
+    ) {
+      return null;
+    }
+    const team = (settlement.teams || []).find((entry) =>
+      entry.members.some((member) => member.player.id === playerId)
+    );
+    if (!team) return null;
+    return {
+      win: settlement.transfer.winningTeamId === team.id,
+      teamLabel: team.label || "未知队伍",
+      effectiveDamage: team.effectiveDamage || 0,
+      teamRank: team.rank || null,
+    };
+  }
+
+  function heroWinRateStats(minPicks = 3) {
+    const rowsByHero = new Map();
+    let matches = 0;
+    let picks = 0;
+
+    for (const match of state.matches) {
+      const players = trackedPlayers(match);
+      if (players.length !== 5) continue;
+      const resultsByPlayer = new Map(
+        players.map((player) => [
+          player.id,
+          playerRedPacketResult(match, player.id),
+        ])
+      );
+      if ([...resultsByPlayer.values()].some((result) => !result)) continue;
+      matches += 1;
+
+      for (const player of players) {
+        picks += 1;
+        const redPacketResult = resultsByPlayer.get(player.id);
+        const wonRedPacket = redPacketResult.win;
+        const championId = Number(player.championId) || 0;
+        const hero = String(player.championName || "未知英雄").trim();
+        const key = championId
+          ? `champion:${championId}`
+          : `hero:${hero}`;
+        const row = rowsByHero.get(key) || {
+          key,
+          hero,
+          championId,
+          championPortrait: "",
+          picks: 0,
+          wins: 0,
+          entries: [],
+        };
+        row.picks += 1;
+        if (wonRedPacket) row.wins += 1;
+        if (!row.championPortrait && player.championPortrait) {
+          row.championPortrait = player.championPortrait;
+        }
+        row.entries.push({
+          match,
+          player,
+          win: wonRedPacket,
+          teamLabel: redPacketResult.teamLabel,
+          effectiveDamage: redPacketResult.effectiveDamage,
+          teamRank: redPacketResult.teamRank,
+        });
+        rowsByHero.set(key, row);
+      }
+    }
+
+    const rows = [...rowsByHero.values()].map((row) => ({
+      ...row,
+      entries: [...row.entries].sort(
+        (a, b) => b.match.gameCreation - a.match.gameCreation
+      ),
+      losses: row.picks - row.wins,
+      winRate: row.picks ? row.wins / row.picks : 0,
+    }));
+    const qualifying = rows.filter((row) => row.picks >= minPicks);
+    const sortByName = (a, b) => a.hero.localeCompare(b.hero, "zh-CN");
+    const ranking = [...qualifying]
+      .sort(
+        (a, b) =>
+          b.winRate - a.winRate ||
+          b.picks - a.picks ||
+          sortByName(a, b)
+      );
+    const highest = ranking.slice(0, 8);
+    const lowest = [...qualifying]
+      .sort(
+        (a, b) =>
+          a.winRate - b.winRate ||
+          b.picks - a.picks ||
+          sortByName(a, b)
+      )
+      .slice(0, 8);
+
+    return {
+      rows,
+      qualifying,
+      ranking,
+      highest,
+      lowest,
+      matches,
+      picks,
+      minPicks,
+    };
+  }
+
   function luckRelativeTone(value) {
     if (value > 0.05) return "positive";
     if (value < -0.05) return "negative";
@@ -1540,6 +1676,151 @@
       </div>`;
   }
 
+  function heroWinRatePanelMarkup({
+    kind,
+    title,
+    subtitle,
+    rows,
+    footer,
+    minPicks,
+  }) {
+    const toneClass = kind === "highest" ? "highest" : "lowest";
+    const tone = kind === "highest" ? "good" : "bad";
+    const leader = rows[0] || null;
+    const badge = leader
+      ? `${kind === "highest" ? "最高" : "最低"} ${formatPercent(
+          leader.winRate,
+          0
+        )}`
+      : "暂无样本";
+
+    return `<section class="panel hero-win-panel ${toneClass}" data-hero-win="${escapeHtml(
+      kind
+    )}">
+      <div class="panel-header">
+        <div class="panel-title">
+          <h2>${escapeHtml(title)}</h2>
+          <p>${escapeHtml(subtitle)}</p>
+        </div>
+        <span class="tag ${tone}">${escapeHtml(badge)}</span>
+      </div>
+      <div class="hero-win-list">
+        ${
+          rows.length
+            ? rows
+                .map((row, index) => {
+                  const leaderClass = index === 0 ? " leader" : "";
+                  const rankClass =
+                    index === 0 ? (kind === "highest" ? " winner" : " loser") : "";
+                  return `<button class="hero-win-row${leaderClass}" data-action="open-hero-win" data-hero-key="${escapeHtml(
+                    row.key
+                  )}">
+                    <span class="bomb-rank${rankClass}">${String(
+                      index + 1
+                    ).padStart(2, "0")}</span>
+                    <div class="hero-win-identity">
+                      ${championIconMarkup({
+                        championName: row.hero,
+                        championPortrait: row.championPortrait,
+                      })}
+                      <div>
+                        <strong>${escapeHtml(row.hero)}</strong>
+                        <span>${row.picks} 次出场</span>
+                      </div>
+                    </div>
+                    <div class="hero-win-record">
+                      <strong>${row.wins}-${row.losses}</strong>
+                      <span>红包胜 - 负</span>
+                    </div>
+                    <div class="hero-win-track" aria-hidden="true">
+                      <span style="width:${Math.max(
+                        0,
+                        Math.min(100, row.winRate * 100)
+                      )}%"></span>
+                    </div>
+                    <strong class="hero-win-rate ${
+                      row.winRate >= 0.5 ? "positive" : "negative"
+                    }">${formatPercent(row.winRate, 0)}</strong>
+                    ${icon("chevron")}
+                  </button>`;
+                })
+                .join("")
+            : `<div class="empty-state"><div class="empty-icon">${icon(
+                "trophy"
+              )}</div><strong>样本还不够</strong><span>英雄至少出场 ${minPicks} 次后进入榜单。</span></div>`
+        }
+      </div>
+      <div class="panel-footer">
+        <span>${escapeHtml(footer)}</span>
+        <span class="tag ${tone}">${escapeHtml(
+          kind === "highest" ? "红榜" : "黑榜"
+        )}</span>
+      </div>
+    </section>`;
+  }
+
+  function heroWinRateMarkup(stats) {
+    const excluded = stats.rows.length - stats.qualifying.length;
+    return `<div class="section-row">
+        <div><h2>英雄红包胜率榜</h2><p>完整五人红包局拿到该英雄时，所在楼层队成为最高有效伤害队的比例 · 至少出场 ${stats.minPicks} 次，同胜率优先看出场更多</p></div>
+        <span class="tag blue">${stats.matches} 局已结算 · ${stats.picks} 次选择</span>
+      </div>
+      <div class="hero-win-board-grid">
+        ${heroWinRatePanelMarkup({
+          kind: "highest",
+          title: "红包胜率最高",
+          subtitle: "拿到后所在楼层队成为最高伤害队次数最多",
+          rows: stats.highest,
+          footer: "红包胜按楼层队有效伤害结算判定，不是游戏胜负。",
+          minPicks: stats.minPicks,
+        })}
+        ${heroWinRatePanelMarkup({
+          kind: "lowest",
+          title: "红包胜率最低",
+          subtitle: "拿到后所在楼层队很少成为最高伤害队",
+          rows: stats.lowest,
+          minPicks: stats.minPicks,
+          footer: excluded
+            ? `另有 ${excluded} 个英雄因出场不足 ${stats.minPicks} 次未入榜。`
+            : "全部英雄均已达到样本门槛。",
+        })}
+      </div>
+      <details class="hero-win-all">
+        <summary>
+          <span><strong>查看全部 ${stats.ranking.length} 个达标英雄</strong><small>点击任意英雄展开全部具体对局</small></span>
+          ${icon("chevron")}
+        </summary>
+        <div class="table-shell">
+          <table class="data-table hero-win-all-table">
+            <thead><tr><th>排名</th><th>英雄</th><th class="text-right">出场</th><th class="text-right">红包胜 - 负</th><th class="text-right">红包胜率</th></tr></thead>
+            <tbody>
+              ${stats.ranking
+                .map(
+                  (row, index) => `<tr class="clickable-row" data-action="open-hero-win" data-hero-key="${escapeHtml(
+                    row.key
+                  )}">
+                    <td class="mono muted">${String(index + 1).padStart(
+                      2,
+                      "0"
+                    )}</td>
+                    <td><div class="hero-win-table-name">${championIconMarkup({
+                      championName: row.hero,
+                      championPortrait: row.championPortrait,
+                    })}<strong>${escapeHtml(row.hero)}</strong></div></td>
+                    <td class="text-right mono">${row.picks}</td>
+                    <td class="text-right mono">${row.wins} - ${row.losses}</td>
+                    <td class="text-right"><strong class="mono ${
+                      row.winRate >= 0.5 ? "positive" : "negative"
+                    }">${formatPercent(row.winRate, 0)}</strong></td>
+                  </tr>`
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </details>`;
+  }
+
   function heroLuckMarkup(luck) {
     const version = luck.source.version
       ? `v${luck.source.version}`
@@ -1579,7 +1860,7 @@
         : "";
 
     return `<div class="section-row">
-        <div><h2>英雄运势榜</h2><p>谁最幸运 / 谁最倒霉 · 只统计完整五人红包局，不把胜负和红包结果混入抽英雄运气</p></div>
+        <div><h2>英雄运势榜</h2><p>谁最幸运 / 谁最倒霉 · 只统计完整五人红包局，只看抽到英雄的强度，不混入实际发挥或红包收支</p></div>
         <span class="tag gold">${heroBadge} · ${escapeHtml(version)}</span>
       </div>
       <div class="luck-board-grid">
@@ -1713,6 +1994,12 @@
     const players = new Map();
 
     for (const entry of entries) {
+      if (trackedPlayers(entry.match).length !== 5) continue;
+      const redPacketResult = playerRedPacketResult(
+        entry.match,
+        entry.player.id
+      );
+      if (!redPacketResult) continue;
       const bombAugments = entry.augments.filter((augment) =>
         BOMB_AUGMENT_IDS.has(augment.id)
       );
@@ -1733,19 +2020,33 @@
         damageTotal: 0,
         dpmTotal: 0,
         augmentCounts: new Map(),
+        entries: [],
       };
       row.games += 1;
       row.picks += bombAugments.length;
-      row.wins += entry.win ? 1 : 0;
-      row.pressureTotal += playerAnalysis?.components?.pressure || 0;
+      row.wins += redPacketResult.win ? 1 : 0;
+      const outputPercentile =
+        playerAnalysis?.components?.pressure || 0;
+      const dpm = playerAnalysis?.dpm || 0;
+      row.pressureTotal += outputPercentile;
       row.damageTotal += entry.player.damage || 0;
-      row.dpmTotal += playerAnalysis?.dpm || 0;
+      row.dpmTotal += dpm;
       for (const augment of bombAugments) {
         row.augmentCounts.set(
           augment.id,
           (row.augmentCounts.get(augment.id) || 0) + 1
         );
       }
+      row.entries.push({
+        match: entry.match,
+        player: entry.player,
+        augments: bombAugments,
+        win: redPacketResult.win,
+        teamLabel: redPacketResult.teamLabel,
+        effectiveDamage: redPacketResult.effectiveDamage,
+        outputPercentile,
+        dpm,
+      });
       players.set(entry.player.id, row);
     }
 
@@ -1761,6 +2062,9 @@
           rawWinRate: row.wins / row.games,
           smoothedWinRate,
           bombScore: avgPressure * 0.7 + smoothedWinRate * 100 * 0.3,
+          entries: [...row.entries].sort(
+            (a, b) => b.match.gameCreation - a.match.gameCreation
+          ),
           favoriteAugments: [...row.augmentCounts.entries()]
             .sort((a, b) => b[1] - a[1])
             .map(([augmentId, count]) => ({
@@ -1961,6 +2265,7 @@
     const preferences = personalAugmentPreferences(entries);
     const bombRows = bombPlayerStats(entries);
     const luck = heroLuckStats();
+    const heroWinRates = heroWinRateStats();
     const maxPrismaticPicks = Math.max(
       ...prismaticStats.map((row) => row.picks),
       1
@@ -1970,7 +2275,7 @@
       <section class="method-card fun-hero">
         <div class="eyebrow">HEX AUGMENT LAB</div>
         <h2>海克斯实验室</h2>
-        <p>统计范围是车队成员参加过的所有海斗对局。胜率按“选到该海克斯的玩家所在队伍是否获胜”计算，双海克斯组合使用贝叶斯平滑排序，避免两次全胜直接封神。</p>
+        <p>统计范围是已结算的完整五人红包局。红包胜率按“选到该海克斯的玩家所在楼层队是否为最高有效伤害队”计算，双海克斯组合使用贝叶斯平滑排序，避免两次全胜直接封神。</p>
         <div class="fun-stat-strip">
           <span><strong>${entries.length}</strong> 条玩家对局记录</span>
           <span><strong>${totalPicks}</strong> 次海克斯选择</span>
@@ -1979,6 +2284,7 @@
         </div>
       </section>
 
+      ${heroWinRateMarkup(heroWinRates)}
       ${heroLuckMarkup(luck)}
 
       <div class="section-row">
@@ -1994,18 +2300,18 @@
         ${teamGapRecordMarkup(gapHighlights.widest, "队伍差距最大", "wide")}
         ${pairRecordMarkup(
           highestPlayerPair,
-          "玩家组合胜率最高",
+          "玩家组合红包胜率最高",
           "pair-best"
         )}
         ${pairRecordMarkup(
           lowestPlayerPair,
-          "玩家组合胜率最低",
+          "玩家组合红包胜率最低",
           "pair-worst"
         )}
       </div>
 
       <div class="section-row">
-        <div><h2>玩家双人组胜率榜</h2><p>1楼+2楼、4楼+5楼成为本局最高伤害队的比例</p></div>
+        <div><h2>玩家双人组红包胜率榜</h2><p>1楼+2楼、4楼+5楼成为本局最高伤害队的比例</p></div>
         <span class="tag blue">${playerDuoRows.length} 组</span>
       </div>
       <section class="panel">
@@ -2039,7 +2345,7 @@
       </section>
 
       <div class="section-row">
-        <div><h2>谁最会炸</h2><p>俯冲轰炸、小丑学院、鲨鱼诱饵专项榜</p></div>
+        <div><h2>谁最会炸</h2><p>俯冲轰炸、小丑学院、鲨鱼诱饵 · 只统计完整五人红包局</p></div>
         <span class="tag flame">轰炸指数</span>
       </div>
       <section class="panel bomb-ranking-panel">
@@ -2052,13 +2358,13 @@
           ).join("")}
           <div class="bomb-formula">
             <strong>轰炸指数</strong>
-            <span>70% 同局相对输出 + 30% 小样本修正胜率</span>
+            <span>70% 同局相对输出 + 30% 小样本修正红包胜率</span>
           </div>
         </div>
         <div class="bomb-ranking-list">
           ${bombRows
             .map(
-              (row, index) => `<button class="bomb-rank-row" data-action="open-player" data-player-id="${escapeHtml(
+              (row, index) => `<button class="bomb-rank-row" data-action="open-bomb-player" data-player-id="${escapeHtml(
                 row.player.id
               )}">
                 <span class="bomb-rank ${index === 0 ? "winner" : ""}">${String(index + 1).padStart(2, "0")}</span>
@@ -2072,7 +2378,7 @@
                     .join("")}
                 </div>
                 <div class="bomb-metric"><strong>${row.picks}</strong><span>次数</span></div>
-                <div class="bomb-metric"><strong>${row.wins}-${row.games - row.wins}</strong><span>胜-负</span></div>
+                <div class="bomb-metric"><strong>${row.wins}-${row.games - row.wins}</strong><span>红包胜-负</span></div>
                 <div class="bomb-metric"><strong>${formatInt(row.avgDpm)}</strong><span>平均 DPM</span></div>
                 <div class="bomb-metric"><strong>${row.avgPressure.toFixed(0)}</strong><span>输出百分位</span></div>
                 <div class="bomb-score-box">
@@ -2086,10 +2392,10 @@
             .join("")}
         </div>
         <div class="panel-footer">
-          <span>当前只有 ${bombRows.reduce(
+          <span>当前有 ${bombRows.reduce(
             (sum, row) => sum + row.games,
             0
-          )} 条目标海克斯记录，排名会随后续对局自动更新。</span>
+          )} 局完整五人红包局触发了目标海克斯，点击成员可查看逐局明细。</span>
           <span class="tag ${bombRows.length ? "flame" : ""}">${BOMB_AUGMENTS.length} 个海克斯</span>
         </div>
       </section>
@@ -2106,7 +2412,7 @@
               ${augmentIconMarkup(row.augment, "large")}
               <div class="augment-card-copy">
                 <strong>${escapeHtml(row.augment.name)}</strong>
-                <span>${augmentRarityInfo(row.augment.rarity).label} · ${row.picks} 次 · 胜率 ${formatPercent(row.winRate, 0)}</span>
+                <span>${augmentRarityInfo(row.augment.rarity).label} · ${row.picks} 次 · 红包胜率 ${formatPercent(row.winRate, 0)}</span>
               </div>
               <span class="augment-card-arrow">${icon("chevron")}</span>
             </button>`
@@ -2117,7 +2423,7 @@
       <div class="two-columns fun-analysis-grid">
         <section class="panel">
           <div class="panel-header">
-            <div class="panel-title"><h2>高胜率海克斯</h2><p>${ui.augmentRarity === "all" ? "至少使用 3 次" : "至少使用 2 次"}才进入榜单</p></div>
+            <div class="panel-title"><h2>高红包胜率海克斯</h2><p>${ui.augmentRarity === "all" ? "至少使用 3 次" : "至少使用 2 次"}才进入榜单</p></div>
             <div class="segmented-control augment-rarity-filter">
               ${[
                 ["all", "全部"],
@@ -2133,7 +2439,7 @@
           </div>
           <div class="table-shell">
             <table class="data-table augment-rate-table">
-              <thead><tr><th>海克斯</th><th>品质</th><th class="text-right">选取</th><th class="text-right">胜率</th></tr></thead>
+              <thead><tr><th>海克斯</th><th>品质</th><th class="text-right">选取</th><th class="text-right">红包胜率</th></tr></thead>
               <tbody>
                 ${
                   winRateRanking.length
@@ -2155,14 +2461,14 @@
         </section>
 
         <section class="panel">
-          <div class="panel-header"><div class="panel-title"><h2>最佳双海克斯组合</h2><p>至少出现 2 次，按平滑胜率排序</p></div><span class="tag prismatic">${pairs.length} 组</span></div>
+          <div class="panel-header"><div class="panel-title"><h2>最佳双海克斯组合</h2><p>至少出现 2 次，按平滑红包胜率排序</p></div><span class="tag prismatic">${pairs.length} 组</span></div>
           <div class="augment-pair-list">
             ${pairs
               .map(
                 (pair, index) => `<div class="augment-pair-row">
                   <span class="augment-rank">${String(index + 1).padStart(2, "0")}</span>
                   <div class="augment-pair-icons">${pair.augments.map((augment) => augmentIconMarkup(augment)).join("")}</div>
-                  <div class="augment-pair-copy"><strong>${pair.augments.map((augment) => escapeHtml(augment.name)).join(" + ")}</strong><span>${pair.picks} 次 · ${pair.wins} 胜</span></div>
+                  <div class="augment-pair-copy"><strong>${pair.augments.map((augment) => escapeHtml(augment.name)).join(" + ")}</strong><span>${pair.picks} 次 · ${pair.wins} 次红包胜</span></div>
                   <strong class="mono ${pair.winRate >= 0.5 ? "positive" : "negative"}">${formatPercent(pair.winRate, 0)}</strong>
                 </div>`
               )
@@ -2171,7 +2477,7 @@
         </section>
       </div>
 
-      <div class="section-row"><div><h2>棱彩海克斯表现</h2><p>棱彩选择次数与胜率</p></div><span class="tag prismatic">${prismaticStats.length} 个棱彩</span></div>
+      <div class="section-row"><div><h2>棱彩海克斯表现</h2><p>棱彩选择次数与红包胜率</p></div><span class="tag prismatic">${prismaticStats.length} 个棱彩</span></div>
       <div class="two-columns fun-prismatic-grid">
         <section class="panel">
           <div class="panel-header"><div class="panel-title"><h2>最常出现的棱彩</h2><p>按选取次数排序</p></div></div>
@@ -2181,7 +2487,7 @@
               .map(
                 (row) => `<button class="augment-performance-row" data-action="open-augment" data-augment-id="${row.augment.id}">
                   ${augmentIconMarkup(row.augment, "large")}
-                  <div class="augment-performance-copy"><strong>${escapeHtml(row.augment.name)}</strong><span>${row.picks} 次 · 胜率 ${formatPercent(row.winRate, 0)}</span><div class="augment-popularity-bar"><span style="width:${(row.picks / maxPrismaticPicks) * 100}%"></span></div></div>
+                  <div class="augment-performance-copy"><strong>${escapeHtml(row.augment.name)}</strong><span>${row.picks} 次 · 红包胜率 ${formatPercent(row.winRate, 0)}</span><div class="augment-popularity-bar"><span style="width:${(row.picks / maxPrismaticPicks) * 100}%"></span></div></div>
                   <span class="mono ${row.winRate >= 0.5 ? "positive" : "negative"}">${formatPercent(row.winRate, 0)}</span>
                 </button>`
               )
@@ -2189,14 +2495,14 @@
           </div>
         </section>
         <section class="panel">
-          <div class="panel-header"><div class="panel-title"><h2>棱彩高胜率</h2><p>至少出现 2 次</p></div></div>
+          <div class="panel-header"><div class="panel-title"><h2>棱彩高红包胜率</h2><p>至少出现 2 次</p></div></div>
           <div class="augment-performance-list">
             ${prismaticBestRate
               .map(
                 (row, index) => `<button class="augment-performance-row ranked" data-action="open-augment" data-augment-id="${row.augment.id}">
                   <span class="augment-rank">${String(index + 1).padStart(2, "0")}</span>
                   ${augmentIconMarkup(row.augment)}
-                  <div class="augment-performance-copy"><strong>${escapeHtml(row.augment.name)}</strong><span>${row.picks} 次 · ${row.wins} 胜</span></div>
+                  <div class="augment-performance-copy"><strong>${escapeHtml(row.augment.name)}</strong><span>${row.picks} 次 · ${row.wins} 次红包胜</span></div>
                   <strong class="mono ${row.winRate >= 0.5 ? "positive" : "negative"}">${formatPercent(row.winRate, 0)}</strong>
                 </button>`
               )
@@ -2219,7 +2525,7 @@
                   .map(
                     (favorite) => `<button class="augment-preference-row" data-action="open-augment" data-augment-id="${favorite.augment.id}">
                       ${augmentIconMarkup(favorite.augment)}
-                      <div><strong>${escapeHtml(favorite.augment.name)}</strong><span>${favorite.picks} 次 · 胜率 ${formatPercent(favorite.winRate, 0)}</span></div>
+                      <div><strong>${escapeHtml(favorite.augment.name)}</strong><span>${favorite.picks} 次 · 红包胜率 ${formatPercent(favorite.winRate, 0)}</span></div>
                       ${icon("chevron")}
                     </button>`
                   )
@@ -2238,10 +2544,10 @@
       <section class="method-card">
         <div class="eyebrow">METHODOLOGY</div>
         <h2>海斗指数：相对表现，而不是伤害排行榜</h2>
-        <p>每局先在同一车队内部计算五项表现的百分位，再按英雄主定位调整权重，最后加入 10% 胜负结果。玩家指数会按最近 12 局加权平均，并用样本量做可信度修正。</p>
+        <p>每局先在同一车队内部计算五项表现的百分位，再按英雄主定位调整权重，最后加入 10% 红包胜负结果。玩家指数会按最近 12 局加权平均，并用样本量做可信度修正。</p>
         <div class="formula-box">
           <span class="formula-chip">海斗指数</span><span>=</span><span>50 + (近期表现 - 50)</span><span>×</span><span>样本可信度</span>
-          <span class="muted">|</span><span>单局评分 = 90% 相对表现 + 10% 胜负</span>
+          <span class="muted">|</span><span>单局评分 = 90% 相对表现 + 10% 红包胜负</span>
         </div>
         <div class="method-grid">
           <div class="method-metric">${icon("target")}<strong>输出压制</strong><p>按每分钟英雄伤害计算，只取完整五人局。</p></div>
@@ -2250,10 +2556,10 @@
           <div class="method-metric">${icon("gauge")}<strong>承压恢复</strong><p>承伤、治疗量和控制时间综合，照顾坦克与功能位。</p></div>
           <div class="method-metric">${icon("flame")}<strong>资源效率</strong><p>伤害 / 金币，衡量同样的钱打出了多少有效输出。</p></div>
         </div>
-        <div class="info-strip">${icon("info")}<span>评分刻度是车队内相对分。分数会随同组玩家和版本变化，不等同于外部平台的绝对段位。</span></div>
+        <div class="info-strip">${icon("info")}<span>评分刻度是车队内相对分。其中 10% 红包胜负只看所在楼层队是否成为本局最高有效伤害队，不使用游戏胜负。</span></div>
       </section>
 
-      <div class="section-row"><div><h2>定位权重</h2><p>所有权重总和为 100%，胜负另占 10%</p></div></div>
+      <div class="section-row"><div><h2>定位权重</h2><p>所有权重总和为 100%，红包胜负另占 10%</p></div></div>
       <section class="panel">
         <div class="table-shell">
           <table class="data-table weights-table">
@@ -2338,7 +2644,7 @@
             <div class="profile-stats">
               <div class="profile-stat"><span>场均伤害</span><strong>${formatInt(player.stats.avgDamage)}</strong></div>
               <div class="profile-stat"><span>净收支</span><strong class="${player.stats.net > 0 ? "positive" : player.stats.net < 0 ? "negative" : ""}">${formatMoney(player.stats.net, true)}</strong></div>
-              <div class="profile-stat"><span>胜率</span><strong>${formatPercent(player.stats.winRate, 0)}</strong></div>
+              <div class="profile-stat"><span>红包胜率</span><strong>${formatPercent(player.stats.winRate, 0)}</strong></div>
               <div class="profile-stat"><span>代表作</span><strong title="${escapeHtml(best?.player.championName || "暂无")}">${escapeHtml(best?.player.championName || "暂无")}</strong></div>
             </div>
           </button>`;
@@ -2347,7 +2653,7 @@
       <div class="section-row"><div><h2>成员明细</h2><p>指数、场均表现与累计收支</p></div></div>
       <section class="panel">
         <div class="table-shell"><table class="data-table">
-          <thead><tr><th>成员</th><th>主要定位</th><th class="text-right">指数</th><th class="text-right">场均伤害</th><th class="text-right">DPM</th><th class="text-right">胜率</th><th class="text-right">稳定度</th><th class="text-right">净额</th></tr></thead>
+          <thead><tr><th>成员</th><th>主要定位</th><th class="text-right">指数</th><th class="text-right">场均伤害</th><th class="text-right">DPM</th><th class="text-right">红包胜率</th><th class="text-right">稳定度</th><th class="text-right">净额</th></tr></thead>
           <tbody>${stats.map((player) => `<tr>
             <td>${playerCell(player, `${player.stats.games} 局`)}</td>
             <td>${escapeHtml(mostCommonRole(player))}</td>
@@ -2407,12 +2713,195 @@
     `;
   }
 
+  function openBombPlayerModal(playerId) {
+    const row = bombPlayerStats(trackedAugmentEntries()).find(
+      (entry) => entry.player.id === playerId
+    );
+    if (!row) return;
+
+    openModal(`
+      <div class="modal-header">
+        <h2>${escapeHtml(row.player.gameName)} · 谁最会炸</h2>
+        <button class="icon-button small" data-action="close-modal" aria-label="关闭">${icon("close")}</button>
+      </div>
+      <div class="detail-hero">
+        <div class="detail-title">
+          <h2>${escapeHtml(row.player.gameName)} · 轰炸详情</h2>
+          <div class="detail-meta">
+            <span>${icon("flame")}${row.games} 局触发</span>
+            <span>${icon("target")}${row.picks} 次海克斯</span>
+            <span>${icon("wallet")}红包 ${row.wins} 胜 ${row.games - row.wins} 负</span>
+          </div>
+        </div>
+        <div class="detail-score">${row.bombScore.toFixed(1)}</div>
+      </div>
+      <div class="modal-body">
+        <div class="three-columns">
+          <div class="score-part"><span>平均输出百分位</span><strong>${row.avgPressure.toFixed(0)}</strong></div>
+          <div class="score-part"><span>修正红包胜率</span><strong>${formatPercent(row.smoothedWinRate, 0)}</strong></div>
+          <div class="score-part"><span>平均 DPM</span><strong>${formatInt(row.avgDpm)}</strong></div>
+        </div>
+        <div class="info-strip">${icon("info")}<span>轰炸指数 = 70% 平均同局输出百分位 + 30% 小样本修正红包胜率。只统计完整五人已结算红包局，红包胜指所在楼层队成为最高有效伤害队。</span></div>
+        <div class="section-row"><div><h2>全部触发记录</h2><p>按时间倒序，点击任意一行查看该局完整结算</p></div><span class="tag flame">${row.entries.length} 局</span></div>
+        <div class="table-shell">
+          <table class="data-table">
+            <thead><tr><th>时间 / 对局</th><th>英雄</th><th>触发海克斯</th><th>楼层队伍</th><th>红包结果</th><th class="text-right">输出百分位</th><th class="text-right">伤害</th><th class="text-right">DPM</th></tr></thead>
+            <tbody>
+              ${row.entries
+                .map(
+                  (entry) => `<tr class="clickable-row" data-action="open-match" data-match-id="${escapeHtml(
+                    entry.match.id
+                  )}">
+                    <td>
+                      <strong class="mono">${escapeHtml(
+                        formatDate(entry.match.gameCreation, true)
+                      )}</strong>
+                      <span class="hero-win-game-id">${escapeHtml(
+                        entry.match.id
+                      )}</span>
+                    </td>
+                    <td><div class="champion-line">${championMarkup(
+                      entry.player
+                    )}</div></td>
+                    <td><div class="bomb-augment-stack">${entry.augments
+                      .map(
+                        (augment) =>
+                          `<span class="bomb-augment-pill">${augmentIconMarkup(
+                            augment
+                          )}<span>${escapeHtml(
+                            augment.name
+                          )}</span></span>`
+                      )
+                      .join("")}</div></td>
+                    <td>
+                      <div class="hero-win-team-cell">
+                        <strong>${escapeHtml(entry.teamLabel)}</strong>
+                        <span>有效伤害 ${formatInt(
+                          entry.effectiveDamage
+                        )}</span>
+                      </div>
+                    </td>
+                    <td><span class="tag ${
+                      entry.win ? "good" : "bad"
+                    }">${entry.win ? "红包胜" : "红包负"}</span></td>
+                    <td class="text-right mono">${entry.outputPercentile.toFixed(
+                      0
+                    )}</td>
+                    <td class="text-right mono">${formatInt(
+                      entry.player.damage
+                    )}</td>
+                    <td class="text-right mono">${formatInt(entry.dpm)}</td>
+                  </tr>`
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer"><span class="muted small" style="margin-right:auto">数据来自 ${row.entries.length} 局完整五人红包局</span><button class="primary-button" data-action="close-modal">${icon("check")}完成</button></div>
+    `);
+  }
+
+  function openHeroWinModal(heroKey) {
+    const row = heroWinRateStats().rows.find(
+      (entry) => entry.key === heroKey
+    );
+    if (!row) return;
+
+    const playerByIdMap = new Map(
+      state.players.map((player) => [player.id, player])
+    );
+    const champion = {
+      championName: row.hero,
+      championPortrait: row.championPortrait,
+    };
+    const rateTone = row.winRate >= 0.5 ? "positive" : "negative";
+
+    openModal(`
+      <div class="modal-header">
+        <h2>英雄红包详情 · ${escapeHtml(row.hero)}</h2>
+        <button class="icon-button small" data-action="close-modal" aria-label="关闭">${icon("close")}</button>
+      </div>
+      <div class="augment-modal-hero hero-win-modal-hero">
+        <div class="hero-win-modal-icon">${championIconMarkup(champion)}</div>
+        <div class="augment-modal-title">
+          <div class="eyebrow">REDPACKET WIN RATE</div>
+          <h2>${escapeHtml(row.hero)}</h2>
+          <div class="augment-modal-tags">
+            <span class="tag ${rateTone}">红包胜 ${row.wins} · 负 ${row.losses}</span>
+            <span class="tag">${row.picks} 局样本</span>
+          </div>
+        </div>
+        <div class="augment-modal-kpis">
+          <div><strong class="${rateTone}">${formatPercent(row.winRate, 0)}</strong><span>红包胜率</span></div>
+          <div><strong>${row.picks}</strong><span>出场</span></div>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="info-strip" style="margin:0 0 16px">${icon("info")}<span>红包胜指所在楼层队成为本局最高有效伤害队，不是游戏胜负。共 ${row.picks} 次出场，红包胜 ${row.wins} 次、负 ${row.losses} 次，点击任意一行可查看完整结算。</span></div>
+        <div class="table-shell">
+          <table class="data-table hero-win-detail-table">
+            <thead><tr><th>时间 / 对局</th><th>成员</th><th>楼层队伍</th><th>红包结果</th><th class="text-right">个人伤害</th><th class="text-right">K / D / A</th><th class="text-right">净额</th></tr></thead>
+            <tbody>
+              ${row.entries
+                .map((entry) => {
+                  const player =
+                    playerByIdMap.get(entry.player.id) || entry.player;
+                  const net =
+                    (entry.match.settlement?.receivedBy?.[entry.player.id] || 0) -
+                    (entry.match.settlement?.paidBy?.[entry.player.id] || 0);
+                  return `<tr class="clickable-row" data-action="open-match" data-match-id="${escapeHtml(
+                    entry.match.id
+                  )}">
+                    <td>
+                      <strong class="mono">${escapeHtml(
+                        formatDate(entry.match.gameCreation, true)
+                      )}</strong>
+                      <span class="hero-win-game-id">${escapeHtml(
+                        entry.match.id
+                      )}</span>
+                    </td>
+                    <td>${playerCell(player)}</td>
+                    <td>
+                      <div class="hero-win-team-cell">
+                        <strong>${escapeHtml(entry.teamLabel)}</strong>
+                        <span>有效伤害 ${formatInt(entry.effectiveDamage)}</span>
+                      </div>
+                    </td>
+                    <td><span class="tag ${
+                      entry.win ? "good" : "bad"
+                    }">${entry.win ? "红包胜" : "红包负"}</span></td>
+                    <td class="text-right mono">${formatInt(
+                      entry.player.damage
+                    )}</td>
+                    <td class="text-right mono">${
+                      entry.player.kills || 0
+                    } / ${entry.player.deaths || 0} / ${
+                      entry.player.assists || 0
+                    }</td>
+                    <td class="text-right mono ${
+                      net > 0 ? "positive" : net < 0 ? "negative" : ""
+                    }">${formatMoney(net, true)}</td>
+                  </tr>`;
+                })
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer"><span class="muted small" style="margin-right:auto">数据来自 ${row.picks} 条真实英雄选择记录</span><button class="primary-button" data-action="close-modal">${icon("check")}完成</button></div>
+    `);
+  }
+
   function openMatchModal(matchId) {
     const match = state.matches.find((entry) => String(entry.id) === String(matchId));
     if (!match) return;
     const analysis = Core.analyzeMatch(match);
     const sorted = analysis.players.slice().sort((a, b) => b.damage - a.damage);
-    const win = match.trackedTeamId === match.winningTeamId;
+    const settlement = match.settlement;
+    const winningTeam = (settlement?.teams || []).find(
+      (team) => team.id === settlement?.transfer?.winningTeamId
+    );
     const transactions = (match.settlement?.transactions || [])
       .slice()
       .sort((a, b) => b.amount - a.amount);
@@ -2420,7 +2909,6 @@
     const floorByPlayer = new Map(
       (match.floorOrder || []).map((entry) => [entry.playerId, entry.floor])
     );
-    const settlement = match.settlement;
     const teamLabelById = new Map(
       (settlement?.teams || []).map((team) => [team.id, team.label])
     );
@@ -2435,7 +2923,7 @@
           <h2>${escapeHtml(analysis.winner?.gameName || "无")} 收割 ${(analysis.winner?.score || 0).toFixed(1)} 分</h2>
           <div class="detail-meta"><span>${icon("clock")}${formatDuration(match.durationSeconds)}</span><span>${icon("users")}${(match.floorOrder || []).length} 人楼层</span><span>${icon("target")}${escapeHtml(analysis.damageKing?.gameName || "")}</span><span>${icon("wallet")}${settlement?.status === "settled" ? `${formatMoney(settlement.totalFlow)} 流水` : "未纳入红包"}</span></div>
         </div>
-        <div class="detail-result"><span class="result-word ${win ? "win" : "loss"}">${win ? "胜" : "负"}</span><span class="detail-score">${(analysis.winner?.score || 0).toFixed(0)}</span></div>
+        <div class="detail-result"><span class="tag ${settlement?.status === "settled" ? "good" : ""}">${settlement?.status === "settled" ? `红包最高队 · ${escapeHtml(winningTeam?.label || "")}` : "未结算"}</span><span class="detail-score">${formatInt(winningTeam?.effectiveDamage || 0)}</span></div>
       </div>
       <div class="modal-body">
         ${
@@ -2459,12 +2947,13 @@
             : `<div class="info-strip" style="margin:0 0 16px">${icon("wallet")}<span>${escapeHtml(teamLabelById.get(settlement.transfer?.losingTeamId) || "最低队")} → ${escapeHtml(teamLabelById.get(settlement.transfer?.winningTeamId) || "最高队")}，本局最低队向最高队支付 ${formatMoney(settlement.transfer?.amount || 0)}。</span></div>`
         }
         <div class="table-shell"><table class="data-table">
-          <thead><tr><th>成员</th><th>英雄</th><th class="text-right">评分</th><th class="text-right">伤害</th><th class="text-right">K / D / A</th><th class="text-right">DPM</th><th class="text-right">收红包</th><th class="text-right">发红包</th><th class="text-right">净额</th></tr></thead>
+          <thead><tr><th>成员</th><th>英雄</th><th>红包结果</th><th class="text-right">评分</th><th class="text-right">伤害</th><th class="text-right">K / D / A</th><th class="text-right">DPM</th><th class="text-right">收红包</th><th class="text-right">发红包</th><th class="text-right">净额</th></tr></thead>
           <tbody>${sorted.map((player) => {
             const net = (settlement?.receivedBy?.[player.id] || 0) - (settlement?.paidBy?.[player.id] || 0);
             return `<tr>
               <td>${playerCell(playerByIdMap.get(player.id) || player, `${floorByPlayer.get(player.id) ? `${floorByPlayer.get(player.id)}楼 · ` : ""}${player.roleLabel}`)}</td>
               <td><div class="champion-line">${championMarkup(player)}</div></td>
+              <td>${playerRedPacketBadge(match, player.id)}</td>
               <td class="text-right"><strong class="mono">${player.score.toFixed(1)}</strong><div class="rating-bar" style="margin-left:auto;margin-top:5px;width:56px"><span style="width:${Core.clamp(player.score, 0, 100)}%"></span></div></td>
               <td class="text-right mono">${formatInt(player.damage)}</td>
               <td class="text-right mono">${player.kills} / ${player.deaths} / ${player.assists}</td>
@@ -2561,14 +3050,14 @@
         </div>
         <div class="augment-modal-kpis">
           <div><strong>${entries.length}</strong><span>选取次数</span></div>
-          <div><strong class="${winRate >= 0.5 ? "positive" : "negative"}">${formatPercent(winRate, 0)}</strong><span>胜率</span></div>
+          <div><strong class="${winRate >= 0.5 ? "positive" : "negative"}">${formatPercent(winRate, 0)}</strong><span>红包胜率</span></div>
           <div><strong>${playerRows.length}</strong><span>使用成员</span></div>
         </div>
       </div>
       <div class="modal-body">
         <div class="two-columns">
           <section>
-            <div class="section-row" style="margin-top:0"><div><h2>成员使用情况</h2><p>选到该海克斯的次数与胜率</p></div></div>
+            <div class="section-row" style="margin-top:0"><div><h2>成员使用情况</h2><p>选到该海克斯的次数与红包胜率</p></div></div>
             <div class="augment-modal-player-list">
               ${playerRows
                 .map(
@@ -2588,7 +3077,7 @@
                 .map(
                   (partner) => `<button class="augment-modal-player-row" data-action="open-augment" data-augment-id="${partner.augment.id}">
                     ${augmentIconMarkup(partner.augment)}
-                    <div><strong>${escapeHtml(partner.augment.name)}</strong><span>${partner.picks} 次 · 胜率 ${formatPercent(partner.winRate, 0)}</span></div>
+                    <div><strong>${escapeHtml(partner.augment.name)}</strong><span>${partner.picks} 次 · 红包胜率 ${formatPercent(partner.winRate, 0)}</span></div>
                     ${icon("chevron")}
                   </button>`
                 )
@@ -2599,7 +3088,7 @@
         <div class="section-row"><div><h2>最近选取</h2><p>最近八次拿到该海克斯的记录</p></div></div>
         <div class="table-shell">
           <table class="data-table">
-            <thead><tr><th>时间</th><th>成员</th><th>英雄</th><th>结果</th><th class="text-right">伤害</th></tr></thead>
+            <thead><tr><th>时间</th><th>成员</th><th>英雄</th><th>红包结果</th><th class="text-right">伤害</th></tr></thead>
             <tbody>${entries
               .slice()
               .sort((a, b) => b.match.gameCreation - a.match.gameCreation)
@@ -2609,7 +3098,10 @@
                   <td class="mono">${formatDate(entry.match.gameCreation, true)}</td>
                   <td>${playerCell(playerByIdMap.get(entry.player.id) || entry.player, entry.player.roleLabel)}</td>
                   <td><div class="champion-line">${championMarkup(entry.player)}</div></td>
-                  <td>${resultBadge(entry.match, true)}</td>
+                  <td>${playerRedPacketBadge(
+                    entry.match,
+                    entry.player.id
+                  )}</td>
                   <td class="text-right mono">${formatInt(entry.player.damage)}</td>
                 </tr>`
               )
@@ -2636,14 +3128,14 @@
         <div class="three-columns">
           <div class="score-part"><span>最近状态</span><strong class="${stats.stats.form >= 0 ? "positive" : "negative"}">${stats.stats.form >= 0 ? "+" : ""}${stats.stats.form.toFixed(1)}</strong></div>
           <div class="score-part"><span>稳定度</span><strong>${stats.stats.consistency.toFixed(0)}</strong></div>
-          <div class="score-part"><span>胜率</span><strong>${formatPercent(stats.stats.winRate, 0)}</strong></div>
+          <div class="score-part"><span>红包胜率</span><strong>${formatPercent(stats.stats.winRate, 0)}</strong></div>
         </div>
         <div class="section-row"><div><h2>最近六局</h2><p>按时间倒序</p></div><span class="tag blue">${formatInt(stats.stats.avgDamage)} 场均伤害</span></div>
         <div class="table-shell"><table class="data-table">
-          <thead><tr><th>时间</th><th>英雄</th><th>结果</th><th class="text-right">评分</th><th class="text-right">伤害</th><th class="text-right">净额</th></tr></thead>
+          <thead><tr><th>时间</th><th>英雄</th><th>红包结果</th><th class="text-right">评分</th><th class="text-right">伤害</th><th class="text-right">净额</th></tr></thead>
           <tbody>${entries.map((entry) => {
             const net = (entry.match.settlement?.receivedBy?.[playerId] || 0) - (entry.match.settlement?.paidBy?.[playerId] || 0);
-            return `<tr class="clickable-row" data-action="open-match" data-match-id="${escapeHtml(entry.match.id)}"><td class="mono">${formatDate(entry.match.gameCreation, true)}</td><td><div class="champion-line">${championMarkup(entry.player)}</div></td><td>${resultBadge(entry.match, true)}</td><td class="text-right mono">${entry.player.score.toFixed(1)}</td><td class="text-right mono">${formatInt(entry.player.damage)}</td><td class="text-right mono ${net > 0 ? "positive" : net < 0 ? "negative" : ""}">${formatMoney(net, true)}</td></tr>`;
+            return `<tr class="clickable-row" data-action="open-match" data-match-id="${escapeHtml(entry.match.id)}"><td class="mono">${formatDate(entry.match.gameCreation, true)}</td><td><div class="champion-line">${championMarkup(entry.player)}</div></td><td>${playerRedPacketBadge(entry.match, playerId)}</td><td class="text-right mono">${entry.player.score.toFixed(1)}</td><td class="text-right mono">${formatInt(entry.player.damage)}</td><td class="text-right mono ${net > 0 ? "positive" : net < 0 ? "negative" : ""}">${formatMoney(net, true)}</td></tr>`;
           }).join("")}</tbody>
         </table></div>
       </div>
@@ -2687,7 +3179,7 @@
           <div class="form-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
             <div class="field"><label>对局时间</label><input name="date" type="datetime-local" value="${dateValue}" required /></div>
             <div class="field"><label>时长（分钟）</label><input name="duration" type="number" min="1" step="0.1" value="20" required /></div>
-            <div class="field"><label>本队结果</label><div class="select-wrap"><select name="result"><option value="win">胜</option><option value="loss">负</option></select></div></div>
+            <div class="field"><label>游戏结果（不计入红包统计）</label><div class="select-wrap"><select name="result"><option value="win">游戏胜</option><option value="loss">游戏负</option></select></div></div>
           </div>
           <div class="form-section" style="margin-top:20px">
             <div class="form-section-title"><div><h3>结算成员</h3><p>只需要填本车队参战成员，伤害决定转账。</p></div><button type="button" class="ghost-button" data-action="add-participant">${icon("plus")}添加成员</button></div>
@@ -3034,6 +3526,12 @@
     if (action === "open-match") openMatchModal(actionEl.dataset.matchId);
     if (action === "open-player") openPlayerModal(actionEl.dataset.playerId);
     if (action === "open-augment") openAugmentModal(actionEl.dataset.augmentId);
+    if (action === "open-hero-win") {
+      openHeroWinModal(actionEl.dataset.heroKey);
+    }
+    if (action === "open-bomb-player") {
+      openBombPlayerModal(actionEl.dataset.playerId);
+    }
     if (action === "augment-rarity") {
       ui.augmentRarity = actionEl.dataset.rarity || "all";
       render();

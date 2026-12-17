@@ -110,6 +110,19 @@
     const groupPlayers = match.players.filter((player) => player.tracked);
     const durationMinutes = Math.max(match.durationSeconds / 60, 0.1);
     const trackedTeamId = match.trackedTeamId;
+    const settlement = match.settlement?.config
+      ? match.settlement
+      : settleMatch(match, DEFAULT_SETTINGS);
+    const winningRedPacketTeamId =
+      settlement.status === "settled"
+        ? settlement.transfer?.winningTeamId || null
+        : null;
+    const redPacketTeamByPlayerId = new Map();
+    for (const team of settlement.teams || []) {
+      for (const member of team.members || []) {
+        redPacketTeamByPlayerId.set(member.player.id, team);
+      }
+    }
     const teamPlayers = match.players.filter((player) => player.teamId === trackedTeamId);
     const teamKills =
       match.teamKills ??
@@ -155,9 +168,21 @@
       efficiency: rankPercentiles(enriched, (player) => player.efficiency),
     };
 
-    const resultScore = trackedTeamId === match.winningTeamId ? 100 : 30;
     const scored = enriched.map((player) => {
       const profile = ROLE_PROFILES[player.roleKey];
+      const redPacketTeam = redPacketTeamByPlayerId.get(player.id) || null;
+      const redPacketOutcome =
+        !winningRedPacketTeamId || !redPacketTeam
+          ? "neutral"
+          : redPacketTeam.id === winningRedPacketTeamId
+            ? "win"
+            : "loss";
+      const resultScore =
+        redPacketOutcome === "win"
+          ? 100
+          : redPacketOutcome === "loss"
+            ? 30
+            : 50;
       const components = {
         pressure: percentiles.pressure.get(player.id) || 0,
         participation: percentiles.participation.get(player.id) || 0,
@@ -172,6 +197,8 @@
       const score = performance * 0.9 + resultScore * 0.1;
       return {
         ...player,
+        redPacketOutcome,
+        redPacketWin: redPacketOutcome === "win",
         resultScore,
         components,
         performance,
@@ -186,7 +213,8 @@
 
     return {
       matchId: match.id,
-      resultScore,
+      redPacketStatus: settlement.status,
+      resultScore: scored[0]?.resultScore ?? 50,
       players: scored.map((player) => ({
         ...player,
         damageRank: damageRank.get(player.id),
@@ -397,6 +425,8 @@
         rating: 0,
         rawScore: 0,
         confidence: 0,
+        wins: 0,
+        decidedGames: 0,
         receipts,
         payments,
         net: receipts - payments,
@@ -409,6 +439,12 @@
       };
     }
 
+    const decidedEntries = entries.filter(
+      (entry) => entry.player.redPacketOutcome !== "neutral"
+    );
+    const wins = decidedEntries.filter(
+      (entry) => entry.player.redPacketOutcome === "win"
+    ).length;
     let weightedScore = 0;
     let weightTotal = 0;
     entries.forEach((entry, index) => {
@@ -442,6 +478,8 @@
       rating,
       rawScore,
       confidence: entries.length / (entries.length + 5),
+      wins,
+      decidedGames: decidedEntries.length,
       receipts,
       payments,
       net: receipts - payments,
@@ -451,8 +489,7 @@
       avgDpm:
         entries.reduce((sum, entry) => sum + entry.player.dpm, 0) /
         entries.length,
-      winRate:
-        entries.filter((entry) => entry.player.win).length / entries.length,
+      winRate: decidedEntries.length ? wins / decidedEntries.length : 0,
       consistency: clamp(100 - Math.sqrt(variance) * 1.9, 0, 100),
       form: recentAverage - previousAverage,
       entries,
