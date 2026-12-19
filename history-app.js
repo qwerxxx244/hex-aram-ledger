@@ -758,14 +758,14 @@
       .join("；");
 
     return `
-      <div class="kpi-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+      <div class="kpi-grid ledger-kpi-grid">
         <article class="kpi-card"><div class="kpi-card-head"><span>累计流水</span><span class="kpi-icon gold">${icon("wallet")}</span></div><div class="kpi-value money-highlight">${formatMoney(totalFlow)}</div><div class="kpi-note">个人战：后二名合计向前二名支付 ${formatMoney(state.settings.teamTransfer)}</div></article>
         <article class="kpi-card"><div class="kpi-card-head"><span>累计收款</span><span class="kpi-icon">${icon("arrow-down")}</span></div><div class="kpi-value">${formatMoney(totalReceived)}</div><div class="kpi-note">所有人收到的金额合计</div></article>
         <article class="kpi-card"><div class="kpi-card-head"><span>红包局</span><span class="kpi-icon blue">${icon("copy")}</span></div><div class="kpi-value">${settledMatches}<small>局</small></div><div class="kpi-note">${flowMatches} 局因时长未超过 10 分钟按流局处理</div></article>
       </div>
       <div class="info-strip" style="margin:0 0 16px">${icon("info")}<span>历史版采用个人战红包：不组队，按本局个人英雄伤害排名，前二名收、后二名付、第三名不付不收。败方两人合计支付 ${formatMoney(state.settings.teamTransfer)}，每人向两名胜者各付 ${formatMoney((state.settings.teamTransfer / 2) / 2)}，共 4 笔；不超过 10 分钟的对局为流局。</span></div>
 
-      <div class="two-columns" style="grid-template-columns:minmax(0,1.4fr) minmax(360px,1fr)">
+      <div class="two-columns ledger-columns">
         <section class="panel">
           <div class="panel-header"><div class="panel-title"><h2>成员收支</h2><p>累计 ${settledMatches} 局个人战红包，正数为净收入</p></div><button class="secondary-button" data-action="export-ledger">${icon("download")}导出 CSV</button></div>
           <div class="table-shell">

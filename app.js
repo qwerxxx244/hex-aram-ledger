@@ -729,13 +729,13 @@
     const matrixPlayers = stats.map((player) => player);
 
     return `
-      <div class="kpi-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+      <div class="kpi-grid ledger-kpi-grid">
         <article class="kpi-card"><div class="kpi-card-head"><span>累计流水</span><span class="kpi-icon gold">${icon("wallet")}</span></div><div class="kpi-value money-highlight">${formatMoney(totalFlow)}</div><div class="kpi-note">五人局最低队向最高队支付</div></article>
         <article class="kpi-card"><div class="kpi-card-head"><span>累计收款</span><span class="kpi-icon">${icon("arrow-down")}</span></div><div class="kpi-value">${formatMoney(totalReceived)}</div><div class="kpi-note">所有人收到的金额合计</div></article>
         <article class="kpi-card"><div class="kpi-card-head"><span>红包局</span><span class="kpi-icon blue">${icon("copy")}</span></div><div class="kpi-value">${settledMatches}<small>局</small></div><div class="kpi-note">${flowMatches} 局因时长未超过 10 分钟按流局处理</div></article>
       </div>
 
-      <div class="two-columns" style="grid-template-columns:minmax(0,1.4fr) minmax(360px,1fr)">
+      <div class="two-columns ledger-columns">
         <section class="panel">
           <div class="panel-header"><div class="panel-title"><h2>成员收支</h2><p>累计 ${settledMatches} 局五人红包局，正数为净收入</p></div><button class="secondary-button" data-action="export-ledger">${icon("download")}导出 CSV</button></div>
           <div class="table-shell">

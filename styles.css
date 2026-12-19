@@ -1162,6 +1162,14 @@ svg {
   gap: 14px;
 }
 
+.ledger-kpi-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.ledger-columns {
+  grid-template-columns: minmax(0, 1.4fr) minmax(360px, 1fr);
+}
+
 .three-columns {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -4777,7 +4785,8 @@ svg {
   .method-grid,
   .inline-fields,
   .form-grid,
-  .two-columns {
+  .two-columns,
+  .ledger-columns {
     grid-template-columns: 1fr;
   }
 
