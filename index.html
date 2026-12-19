@@ -204,10 +204,14 @@
       <main class="main-content">
         <header class="topbar">
           <div class="topbar-heading">
-            <span class="eyebrow">2026 海斗记录季</span>
+            <span class="eyebrow" id="mode-eyebrow">2026 海斗记录季</span>
             <h1 id="page-title">战局总览</h1>
           </div>
           <div class="topbar-actions">
+            <button class="secondary-button mode-switch-button" id="mode-switch-button" title="重新选择版本">
+              <svg class="icon"><use href="#icon-refresh"></use></svg>
+              <span>切换版本</span>
+            </button>
             <button class="icon-button subtle" id="theme-toggle" aria-label="切换明暗主题" title="切换明暗主题">
               <svg class="icon"><use href="#icon-moon"></use></svg>
             </button>
@@ -230,10 +234,47 @@
     <input class="hidden-file-input" id="file-input" type="file" accept=".json,.csv" />
     <div class="toast" id="toast" role="status"></div>
 
-    <script src="core.js"></script>
-    <script src="data/lcu-data.js"></script>
-    <script src="data/hexdata-hero-rankings.js"></script>
-    <script src="data/augment-data.js"></script>
-    <script src="app.js"></script>
+    <div class="mode-gate" id="mode-gate" role="dialog" aria-modal="true" aria-labelledby="mode-gate-title">
+      <div class="mode-gate-inner">
+        <div class="mode-gate-brand">
+          <span class="mode-gate-mark">海</span>
+          <span>HEX ARAM LEDGER</span>
+        </div>
+        <div class="mode-gate-heading">
+          <span class="mode-gate-step">选择数据版本</span>
+          <h2 id="mode-gate-title">今天想看哪本账？</h2>
+          <p>红包与历史实力分开统计，进入后数据互不混合。</p>
+        </div>
+        <div class="mode-choice-grid">
+          <button class="mode-choice redpacket" data-mode-choice="redpacket" type="button">
+            <span class="mode-choice-top">
+              <span class="mode-choice-icon"><svg class="icon"><use href="#icon-wallet"></use></svg></span>
+              <span class="mode-choice-period">12 月至今</span>
+            </span>
+            <span class="mode-choice-copy">
+              <strong>红包结算版</strong>
+              <small>完整 1 到 5 楼的五人局自动算三队伤害和转账。不足 10 分钟记流局，不结算红包。</small>
+            </span>
+            <span class="mode-choice-meta"><b>66</b> 局记录 <i></i> <b>50</b> 局红包结算 <i></i> <b>9</b> 局流局</span>
+            <span class="mode-choice-enter">进入红包版 <svg class="icon"><use href="#icon-chevron"></use></svg></span>
+          </button>
+          <button class="mode-choice history" data-mode-choice="history" type="button">
+            <span class="mode-choice-top">
+              <span class="mode-choice-icon"><svg class="icon"><use href="#icon-swords"></use></svg></span>
+              <span class="mode-choice-period">10 月至 12 月</span>
+            </span>
+            <span class="mode-choice-copy">
+              <strong>历史纯实力版</strong>
+              <small>纯实力排行照常统计，并加入个人战红包：按伤害排名，前二名收、后二名付，第三名不付不收。</small>
+            </span>
+            <span class="mode-choice-meta"><b>10 月至 12 月</b> 五人完整战绩 <i></i> 纯实力 + 个人战红包</span>
+            <span class="mode-choice-enter">进入历史版 <svg class="icon"><use href="#icon-chevron"></use></svg></span>
+          </button>
+        </div>
+        <div class="mode-gate-foot">可以随时从右上角重新切换版本</div>
+      </div>
+    </div>
+
+    <script src="mode-gate.js"></script>
   </body>
 </html>

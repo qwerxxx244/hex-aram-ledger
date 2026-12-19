@@ -48,6 +48,7 @@
     dailyDate: "",
     augmentRarity: "all",
     luckExpandedPlayer: "",
+    voidExpandedPlayer: "",
   };
 
   let state = loadState();
@@ -116,10 +117,7 @@
     const existingIds = new Set(saved.matches.map((match) => String(match.id)));
     const mergedMatches = saved.matches.map((match) => ({
       ...match,
-      settlement:
-        match.settlement?.config?.teamTransfer
-          ? match.settlement
-          : Core.settleMatch(match, settings),
+      settlement: Core.settleMatch(match, settings),
     }));
 
     for (const rawMatch of initial.matches) {
@@ -345,6 +343,9 @@
   }
 
   function resultBadge(match, compact = false) {
+    if (match.settlement?.status === "void") {
+      return `<span class="tag">${compact ? "流局" : "流局 · 无红包"}</span>`;
+    }
     if (match.settlement?.status !== "settled") {
       return `<span class="tag">未结算</span>`;
     }
@@ -358,10 +359,20 @@
   }
 
   function playerRedPacketBadge(match, playerId) {
+    if (match.settlement?.status === "void") {
+      return `<span class="tag">流局</span>`;
+    }
     const result = playerRedPacketResult(match, playerId);
     if (!result) return `<span class="tag">未结算</span>`;
     const label = result.win ? "红包胜" : "红包负";
     return `<span class="tag ${result.win ? "good" : "bad"}">${label}</span>`;
+  }
+
+  function settlementFlowLabel(match) {
+    if (match.settlement?.status === "settled") {
+      return formatMoney(match.settlement.totalFlow);
+    }
+    return match.settlement?.status === "void" ? "流局" : "未结算";
   }
 
   function formTrend(form) {
@@ -398,6 +409,36 @@
     els.syncLabel.textContent = `${state.matches.length} 局已同步`;
   }
 
+  function signatureHeroesMarkup() {
+    const rows = Core.signatureHeroStats(state.players, state.matches, {
+      mode: "classic",
+      settings: state.settings,
+    });
+    return `
+      <div class="section-row signature-hero-heading">
+        <div><h2>每人三大招牌英雄</h2><p>至少出场 2 次才参选；列出红包胜率最高、场均伤害最高，再从剩余英雄中按两项综合排名补足三个</p></div>
+        <span class="tag gold">${rows.length} 名成员</span>
+      </div>
+      <div class="signature-hero-grid">
+        ${rows.map((row) => `<section class="panel signature-hero-card">
+          <div class="profile-top signature-player-head">
+            ${avatarMarkup(row.player)}
+            <div><strong>${escapeHtml(row.player.gameName)}</strong><span>#${escapeHtml(row.player.tagLine || "")} · 历史用过 ${row.totalChampions} 个英雄</span></div>
+          </div>
+          <div class="signature-hero-list">
+            ${row.heroes.map((hero, index) => `<div class="signature-hero-row">
+              <span class="signature-hero-rank">${index + 1}</span>
+              ${championIconMarkup({ championName: hero.championName, championPortrait: hero.championPortrait })}
+              <div class="signature-hero-copy"><strong>${escapeHtml(hero.championName)}</strong><span><em class="${hero.signatureRole === "输出招牌" ? "damage" : hero.signatureRole === "胜率招牌" || hero.signatureRole === "双料招牌" ? "win" : ""}">${escapeHtml(hero.signatureRole)}</em>${hero.games} 次出场</span></div>
+              <div class="signature-hero-metric"><strong>${hero.decided ? formatPercent(hero.winRate, 0) : "--"}</strong><span>红包胜率</span><small>${hero.wins} 胜 ${hero.losses} 负${hero.neutral ? ` · ${hero.neutral} 局未计` : ""}</small></div>
+              <div class="signature-hero-metric damage"><strong>${formatInt(hero.avgDamage)}</strong><span>场均伤害</span><small>最高 ${formatInt(hero.maxDamage)}</small></div>
+            </div>`).join("")}
+          </div>
+        </section>`).join("")}
+      </div>
+    `;
+  }
+
   function renderOverview() {
     const stats = groupPlayerStats();
     const currentAccountPlayer = state.players.find(
@@ -409,6 +450,9 @@
     );
     const settledMatches = state.matches.filter(
       (match) => match.settlement?.status === "settled"
+    ).length;
+    const flowMatches = state.matches.filter(
+      (match) => match.settlement?.status === "void"
     ).length;
     const currentStats = stats.find(
       (player) => player.id === state.account.puuid
@@ -427,7 +471,7 @@
         <article class="kpi-card">
           <div class="kpi-card-head"><span>海斗对局</span><span class="kpi-icon">${icon("swords")}</span></div>
           <div class="kpi-value">${state.matches.length}<small>局</small></div>
-          <div class="kpi-note">${settledMatches} 局五人红包局 · ${formatDate(oldest?.gameCreation, true)} 至 ${formatDate(latestMatch?.gameCreation, true)}</div>
+          <div class="kpi-note">${settledMatches} 局红包结算 · ${flowMatches} 局流局 · ${formatDate(oldest?.gameCreation, true)} 至 ${formatDate(latestMatch?.gameCreation, true)}</div>
         </article>
         <article class="kpi-card">
           <div class="kpi-card-head"><span>红包总流水</span><span class="kpi-icon gold">${icon("wallet")}</span></div>
@@ -435,9 +479,9 @@
           <div class="kpi-note">最低队向最高队支付 ${formatMoney(state.settings.teamTransfer)}</div>
         </article>
         <article class="kpi-card">
-          <div class="kpi-card-head"><span>组内第一</span><span class="kpi-icon blue">${icon("trophy")}</span></div>
-          <div class="kpi-value">${topPlayer ? topPlayer.stats.rating.toFixed(1) : "--"}<small>${topPlayer ? escapeHtml(topPlayer.gameName) : ""}</small></div>
-          <div class="kpi-note">${topPlayer ? `${getTier(topPlayer.stats.rating).label} 级 · ${topPlayer.stats.games} 局样本` : "等待对局数据"}</div>
+          <div class="kpi-card-head"><span>场均伤害第一</span><span class="kpi-icon blue">${icon("trophy")}</span></div>
+          <div class="kpi-value">${topPlayer ? formatInt(topPlayer.stats.avgDamage) : "--"}<small>${topPlayer ? escapeHtml(topPlayer.gameName) : ""}</small></div>
+          <div class="kpi-note">${topPlayer ? `${topPlayer.stats.games} 局五人样本 · 按场均伤害排行` : "等待对局数据"}</div>
         </article>
         <article class="kpi-card">
           <div class="kpi-card-head"><span>当前账号红包胜率</span><span class="kpi-icon coral">${icon("target")}</span></div>
@@ -452,12 +496,12 @@
             <div class="panel-header">
               <div class="panel-title">
                 <h2>玩家实力榜</h2>
-                <p>组内相对评分，非全服战力</p>
+                <p>只按五人完整局的实际伤害排行：场均英雄伤害优先，完全相同时再比累计伤害</p>
               </div>
               <button class="text-button" data-view="scoring">查看算法 ${icon("chevron")}</button>
             </div>
             <div class="ranking-list">
-              ${stats.map((player, index) => renderRankRow(player, index, stats.length)).join("")}
+              ${stats.map((player, index) => renderRankRow(player, index, stats[0]?.stats.avgDamage || 1)).join("")}
             </div>
           </section>
 
@@ -516,7 +560,7 @@
                       <div class="detail-meta">
                         <span>${icon("clock")}${formatDuration(latestMatch.durationSeconds)}</span>
                         <span>${icon("target")}${trackedPlayers(latestMatch).length} 人结算</span>
-                        <span>${icon("wallet")}${latestMatch.settlement?.status === "settled" ? formatMoney(latestMatch.settlement.totalFlow) : "未纳入红包"}</span>
+                        <span>${icon("wallet")}${latestMatch.settlement?.status === "settled" ? formatMoney(latestMatch.settlement.totalFlow) : latestMatch.settlement?.status === "void" ? "流局 · 无红包" : "未纳入红包"}</span>
                       </div>
                     </div>
                     <div class="champion-line">
@@ -534,32 +578,33 @@
 
           <div class="info-strip">
             ${icon("info")}
-            <span>伤害决定红包，实力评分还会看参团、生存、承压和资源效率。单项最高不等于实力最高。</span>
+            <span>红包由伤害决定，实力榜也只按实际伤害排行：先比场均英雄伤害，完全相同时再比累计伤害。</span>
           </div>
         </aside>
       </div>
+
+      ${signatureHeroesMarkup()}
     `;
   }
 
-  function renderRankRow(player, index, total) {
-    const tier = getTier(player.stats.rating);
+  function renderRankRow(player, index, topAverageDamage = 1) {
     const bestEntry = player.stats.entries[0];
     const mainRole = bestEntry?.player.roleLabel || "综合";
+    const damageWidth = Math.min(
+      100,
+      (player.stats.avgDamage / Math.max(topAverageDamage, 1)) * 100
+    );
     return `<button class="rank-row" data-action="open-player" data-player-id="${escapeHtml(player.id)}">
       <span class="rank-no">${String(index + 1).padStart(2, "0")}</span>
       ${playerCell(player, `${player.stats.games} 局 · ${mainRole}`)}
       <div class="rating-cell">
-        <strong class="rating-number">${player.stats.rating.toFixed(1)}</strong>
+        <strong class="rating-number">${formatInt(player.stats.avgDamage)}</strong>
         <div>
-          <span class="tag ${tier.tone}">${tier.label}</span>
-          <div class="rating-bar" style="margin-top:5px"><span style="width:${Core.clamp(
-            player.stats.rating,
-            0,
-            100
-          )}%"></span></div>
+          <span class="tag blue">场均伤害</span>
+          <div class="rating-bar" style="margin-top:5px"><span style="width:${damageWidth}%"></span></div>
         </div>
       </div>
-      <div class="metric-cell"><strong>${formatInt(player.stats.avgDamage)}</strong><span>场均伤害</span></div>
+      <div class="metric-cell"><strong>${formatInt(player.stats.totalDamage)}</strong><span>累计伤害</span></div>
       <div class="money-cell ${player.stats.net > 0 ? "positive" : player.stats.net < 0 ? "negative" : ""}">${formatMoney(player.stats.net, true)}<div class="small muted">净收支</div></div>
       <span class="rank-arrow">${icon("chevron")}</span>
     </button>`;
@@ -580,7 +625,7 @@
         .join("")}</div></td>
       <td><div class="champion-line">${championMarkup(analysis.damageKing || {}, false)}</div><span class="small muted">${formatInt(analysis.damageKing?.damage || 0)} 伤害</span></td>
       <td><span class="tag blue">${escapeHtml(winners[0]?.gameName || "无")}</span></td>
-      <td class="text-right mono ${match.settlement?.status === "settled" ? "money-highlight" : "muted"}">${match.settlement?.status === "settled" ? formatMoney(match.settlement.totalFlow) : "未结算"}</td>
+      <td class="text-right mono ${match.settlement?.status === "settled" ? "money-highlight" : "muted"}">${settlementFlowLabel(match)}</td>
       <td class="text-right muted">${icon("chevron")}</td>
     </tr>`;
   }
@@ -646,7 +691,7 @@
           <td><span class="tag gold">${escapeHtml(analysis.damageKing?.gameName || "无")}</span><div class="small muted">${formatInt(analysis.damageKing?.damage || 0)}</div></td>
           <td><span class="tag blue">${escapeHtml(analysis.winner?.gameName || "无")}</span><div class="small muted">${(analysis.winner?.score || 0).toFixed(1)} 分</div></td>
           <td class="text-right mono">${formatInt(totalDamage)}</td>
-          <td class="text-right mono ${match.settlement?.status === "settled" ? "money-highlight" : "muted"}">${match.settlement?.status === "settled" ? formatMoney(match.settlement.totalFlow) : "未结算"}</td>
+          <td class="text-right mono ${match.settlement?.status === "settled" ? "money-highlight" : "muted"}">${settlementFlowLabel(match)}</td>
           <td class="text-right muted">${icon("chevron")}</td>
         </tr>`;
       })
@@ -657,6 +702,9 @@
     const stats = groupPlayerStats();
     const settledMatches = state.matches.filter(
       (match) => match.settlement?.status === "settled"
+    ).length;
+    const flowMatches = state.matches.filter(
+      (match) => match.settlement?.status === "void"
     ).length;
     const totalFlow = state.matches.reduce(
       (sum, match) => sum + (match.settlement?.totalFlow || 0),
@@ -684,7 +732,7 @@
       <div class="kpi-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
         <article class="kpi-card"><div class="kpi-card-head"><span>累计流水</span><span class="kpi-icon gold">${icon("wallet")}</span></div><div class="kpi-value money-highlight">${formatMoney(totalFlow)}</div><div class="kpi-note">五人局最低队向最高队支付</div></article>
         <article class="kpi-card"><div class="kpi-card-head"><span>累计收款</span><span class="kpi-icon">${icon("arrow-down")}</span></div><div class="kpi-value">${formatMoney(totalReceived)}</div><div class="kpi-note">所有人收到的金额合计</div></article>
-        <article class="kpi-card"><div class="kpi-card-head"><span>红包局</span><span class="kpi-icon blue">${icon("copy")}</span></div><div class="kpi-value">${settledMatches}<small>局</small></div><div class="kpi-note">三人和四人局保留战绩、不结算</div></article>
+        <article class="kpi-card"><div class="kpi-card-head"><span>红包局</span><span class="kpi-icon blue">${icon("copy")}</span></div><div class="kpi-value">${settledMatches}<small>局</small></div><div class="kpi-note">${flowMatches} 局因时长未超过 10 分钟按流局处理</div></article>
       </div>
 
       <div class="two-columns" style="grid-template-columns:minmax(0,1.4fr) minmax(360px,1fr)">
@@ -749,7 +797,7 @@
                   <td>${resultBadge(match, true)}</td>
                   <td>${sorted.map((player) => `<span class="tag" style="margin-right:3px">${escapeHtml(player.gameName.slice(0, 4))}</span>`).join("")}</td>
                   <td class="mono small">${teamText || `<span class="muted">楼层不完整</span>`}</td>
-                  <td class="text-right mono ${settled ? "money-highlight" : "muted"}">${settled ? formatMoney(match.settlement?.totalFlow || 0) : "未结算"}</td>
+                  <td class="text-right mono ${settled ? "money-highlight" : "muted"}">${settlementFlowLabel(match)}</td>
                   <td class="text-right muted">${icon("chevron")}</td>
                 </tr>`;
               })
@@ -1990,7 +2038,6 @@
   }
 
   function bombPlayerStats(entries) {
-    const analyses = analysisMap();
     const players = new Map();
 
     for (const entry of entries) {
@@ -2005,10 +2052,6 @@
       );
       if (!bombAugments.length) continue;
 
-      const analysis = analyses.get(entry.match.id);
-      const playerAnalysis = analysis?.players.find(
-        (player) => player.id === entry.player.id
-      );
       const row = players.get(entry.player.id) || {
         player: state.players.find(
           (player) => player.id === entry.player.id
@@ -2016,21 +2059,14 @@
         games: 0,
         picks: 0,
         wins: 0,
-        pressureTotal: 0,
-        damageTotal: 0,
-        dpmTotal: 0,
+        losses: 0,
         augmentCounts: new Map(),
         entries: [],
       };
       row.games += 1;
       row.picks += bombAugments.length;
-      row.wins += redPacketResult.win ? 1 : 0;
-      const outputPercentile =
-        playerAnalysis?.components?.pressure || 0;
-      const dpm = playerAnalysis?.dpm || 0;
-      row.pressureTotal += outputPercentile;
-      row.damageTotal += entry.player.damage || 0;
-      row.dpmTotal += dpm;
+      if (redPacketResult.win) row.wins += 1;
+      else row.losses += 1;
       for (const augment of bombAugments) {
         row.augmentCounts.set(
           augment.id,
@@ -2044,24 +2080,17 @@
         win: redPacketResult.win,
         teamLabel: redPacketResult.teamLabel,
         effectiveDamage: redPacketResult.effectiveDamage,
-        outputPercentile,
-        dpm,
       });
       players.set(entry.player.id, row);
     }
 
     return [...players.values()]
       .map((row) => {
-        const avgPressure = row.pressureTotal / row.games;
-        const smoothedWinRate = (row.wins + 1) / (row.games + 2);
+        const netWins = row.wins - row.losses;
         return {
           ...row,
-          avgPressure,
-          avgDamage: row.damageTotal / row.games,
-          avgDpm: row.dpmTotal / row.games,
-          rawWinRate: row.wins / row.games,
-          smoothedWinRate,
-          bombScore: avgPressure * 0.7 + smoothedWinRate * 100 * 0.3,
+          netWins,
+          winRate: row.wins / row.games,
           entries: [...row.entries].sort(
             (a, b) => b.match.gameCreation - a.match.gameCreation
           ),
@@ -2075,9 +2104,10 @@
       })
       .sort(
         (a, b) =>
-          b.bombScore - a.bombScore ||
-          b.avgDpm - a.avgDpm ||
-          b.picks - a.picks
+          b.picks - a.picks ||
+          b.netWins - a.netWins ||
+          b.wins - a.wins ||
+          a.player.id.localeCompare(b.player.id)
       );
   }
 
@@ -2188,6 +2218,112 @@
     </article>`;
   }
 
+  function voidReviewMarkup() {
+    const review = Core.voidReviewStats(state.players, state.matches, {
+      mode: "classic",
+      settings: state.settings,
+    });
+    return `
+      <section class="panel void-review-table-panel">
+        <div class="panel-header"><div class="panel-title"><h2>成员流局影响明细</h2><p>点击成员查看对应流局；金额为按三队规则模拟正常结算时本应收到的红包或少付的支出</p></div><span class="tag blue">${review.flowGames} 局流局 · ${review.settleableGames} 局可模拟</span></div>
+        <div class="table-shell"><table class="data-table">
+          <thead><tr><th>成员</th><th class="text-right">失去红包胜</th><th class="text-right">少收金额</th><th class="text-right">免发红包</th><th class="text-right">免付金额</th><th class="text-right">受影响流局</th></tr></thead>
+          <tbody>${review.rows.map((row) => {
+            const expanded = ui.voidExpandedPlayer === row.player.id;
+            const affected = review.games.flatMap((entry) => {
+              const won = entry.winners.find((item) => item.player.id === row.player.id);
+              const paid = entry.payers.find((item) => item.player.id === row.player.id);
+              if (won) return [{ entry, kind: "win", amount: won.amount }];
+              if (paid) return [{ entry, kind: "pay", amount: paid.amount }];
+              return [];
+            });
+            const detail = expanded ? `<tr class="void-player-detail-row"><td colspan="6"><div class="void-player-games">${affected.length ? affected.map((item) => `<button class="void-player-game" data-action="open-match" data-match-id="${escapeHtml(item.entry.match.id)}"><span class="void-player-game-main"><strong>${formatDate(item.entry.match.gameCreation, true)}</strong><small>${formatDuration(item.entry.match.durationSeconds)} · ${escapeHtml(item.entry.match.id)}</small></span><span class="tag ${item.kind === "win" ? "gold" : "coral"}">${item.kind === "win" ? `本该收 +${formatMoney(item.amount)}` : `本该发 -${formatMoney(item.amount)}`}</span>${icon("chevron")}</button>`).join("") : `<div class="empty-state" style="min-height:80px"><span>没有可模拟的受影响流局。</span></div>`}</div></td></tr>` : "";
+            return `<tr class="clickable-row void-player-row${expanded ? " expanded" : ""}" data-action="toggle-void-player" data-player-id="${escapeHtml(row.player.id)}" aria-expanded="${expanded}">
+              <td><div class="void-player-name">${playerCell(row.player, `${row.affectedGames} 局流局本会影响收支`)}<span class="void-player-toggle">${expanded ? "收起" : "查看对局"} ${icon("chevron")}</span></div></td>
+              <td class="text-right mono"><strong>${row.missedWins}</strong> 次</td>
+              <td class="text-right mono positive">${formatMoney(row.missedAmount)}</td>
+              <td class="text-right mono"><strong>${row.avoidedPays}</strong> 次</td>
+              <td class="text-right mono negative">${formatMoney(row.avoidedAmount)}</td>
+              <td class="text-right mono">${row.affectedGames}</td>
+            </tr>${detail}`;
+          }).join("")}</tbody>
+        </table></div>
+      </section>
+    `;
+  }
+
+  function voidReviewGamesMarkup() {
+    const review = Core.voidReviewStats(state.players, state.matches, {
+      mode: "classic",
+      settings: state.settings,
+    });
+    return `
+      <details class="hero-win-all void-review-games">
+        <summary>
+          <div><strong>流局具体对局</strong><small>展开查看每一场流局若正常结算，本该由谁收红包、由谁发红包</small></div>
+          <span class="tag blue">${review.games.length} 局</span>
+          ${icon("chevron")}
+        </summary>
+        <div class="table-shell"><table class="data-table">
+          <thead><tr><th>时间 / 对局</th><th class="text-right">时长</th><th>若未流局 · 本该收红包</th><th>若未流局 · 本该发红包</th><th></th></tr></thead>
+          <tbody>${review.games.map((entry) => `<tr class="clickable-row" data-action="open-match" data-match-id="${escapeHtml(entry.match.id)}">
+            <td><strong class="mono">${formatDate(entry.match.gameCreation, true)}</strong><span class="hero-win-game-id">${escapeHtml(entry.match.id)}</span></td>
+            <td class="text-right mono">${formatDuration(entry.match.durationSeconds)}</td>
+            <td>${entry.winners.length ? entry.winners.map((item) => `<span class="tag gold void-person-tag">${escapeHtml(item.player.gameName)} +${formatMoney(item.amount)}</span>`).join("") : `<span class="tag">${entry.status === "tie" ? "伤害并列" : "无法模拟"}</span>`}</td>
+            <td>${entry.payers.length ? entry.payers.map((item) => `<span class="tag coral void-person-tag">${escapeHtml(item.player.gameName)} -${formatMoney(item.amount)}</span>`).join("") : `<span class="small muted">${entry.winners.length ? "无人需要发红包" : "非完整五人楼层"}</span>`}</td>
+            <td class="text-right muted">${icon("chevron")}</td>
+          </tr>`).join("")}</tbody>
+        </table></div>
+      </details>
+    `;
+  }
+
+  function soloLaneMarkup() {
+    const lane = Core.soloLaneStats(state.players, state.matches, state.settings);
+    const leader = lane.leader;
+    const rateLeader = lane.rateLeader;
+    return `
+      <div class="section-row">
+        <div><h2>单人路之王 · 三楼</h2><p>三楼个人伤害 ×2 单独成队，与 1+2 楼、4+5 楼比较有效伤害；只统计有完整楼层且非流局的五人局</p></div>
+        <span class="tag gold">三楼 ×2</span>
+      </div>
+      <div class="two-columns void-review-highlights solo-lane-highlights">
+        <section class="panel">
+          <div class="panel-header"><div class="panel-title"><h2>三楼红包胜场王</h2><p>三楼时所在单人队成为最高有效伤害队次数最多</p></div><span class="tag gold">${leader?.wins || 0} 胜</span></div>
+          <div class="panel-body void-review-leader">
+            ${leader ? avatarMarkup(leader.player, "large") : ""}
+            <div><strong>${escapeHtml(leader?.player.gameName || "--")}</strong><span>${leader ? `三楼 ${leader.appearances} 次 · ${leader.wins} 胜 ${leader.losses} 负 · 三楼场均伤害 ${formatInt(leader.avgDamage)}` : "暂无完整楼层对局"}</span></div>
+            <em>${leader?.wins || 0}<small>胜</small></em>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-header"><div class="panel-title"><h2>三楼胜率王</h2><p>至少结算 5 局三楼对局，按三楼红包胜率排序</p></div><span class="tag blue">${rateLeader ? formatPercent(rateLeader.winRate, 1) : "--"}</span></div>
+          <div class="panel-body void-review-leader avoided">
+            ${rateLeader ? avatarMarkup(rateLeader.player, "large") : ""}
+            <div><strong>${escapeHtml(rateLeader?.player.gameName || "--")}</strong><span>${rateLeader ? `三楼 ${rateLeader.wins} 胜 ${rateLeader.losses} 负 · 场均伤害 ${formatInt(rateLeader.avgDamage)} · DPM ${formatInt(rateLeader.avgDpm)}` : "样本不足"}</span></div>
+            <em>${rateLeader ? formatPercent(rateLeader.winRate, 1) : "--"}</em>
+          </div>
+        </section>
+      </div>
+      <section class="panel void-review-table-panel">
+        <div class="panel-header"><div class="panel-title"><h2>三楼单人路数据榜</h2><p>${lane.floorMatches} 局有完整楼层 · ${lane.decidedMatches} 局已结算 · ${lane.flowMatches} 局流局</p></div><span class="tag">${lane.rows.length} 名成员</span></div>
+        <div class="table-shell"><table class="data-table">
+          <thead><tr><th>排名</th><th>成员</th><th class="text-right">三楼次数</th><th class="text-right">三楼红包胜-负</th><th class="text-right">三楼胜率</th><th class="text-right">三楼场均伤害</th><th class="text-right">三楼 DPM</th><th class="text-right">流局</th></tr></thead>
+          <tbody>${lane.rows.map((row, index) => `<tr>
+            <td class="mono">${String(index + 1).padStart(2, "0")}</td>
+            <td>${playerCell(row.player, row.undecided ? `${row.undecided} 局未结算` : "三楼单人队")}</td>
+            <td class="text-right mono">${row.appearances}</td>
+            <td class="text-right mono"><strong>${row.wins}-${row.losses}</strong></td>
+            <td class="text-right mono">${row.decided ? formatPercent(row.winRate, 1) : "--"}</td>
+            <td class="text-right mono">${formatInt(row.avgDamage)}</td>
+            <td class="text-right mono">${formatInt(row.avgDpm)}</td>
+            <td class="text-right mono muted">${row.voids}</td>
+          </tr>`).join("")}</tbody>
+        </table></div>
+      </section>
+    `;
+  }
+
   function renderFun() {
     const entries = trackedAugmentEntries();
     if (!entries.length) {
@@ -2284,6 +2420,8 @@
         </div>
       </section>
 
+      ${voidReviewMarkup()}
+      ${soloLaneMarkup()}
       ${heroWinRateMarkup(heroWinRates)}
       ${heroLuckMarkup(luck)}
 
@@ -2346,7 +2484,7 @@
 
       <div class="section-row">
         <div><h2>谁最会炸</h2><p>俯冲轰炸、小丑学院、鲨鱼诱饵 · 只统计完整五人红包局</p></div>
-        <span class="tag flame">轰炸指数</span>
+        <span class="tag flame">选取次数榜</span>
       </div>
       <section class="panel bomb-ranking-panel">
         <div class="bomb-target-strip">
@@ -2357,8 +2495,8 @@
             </button>`
           ).join("")}
           <div class="bomb-formula">
-            <strong>轰炸指数</strong>
-            <span>70% 同局相对输出 + 30% 小样本修正红包胜率</span>
+            <strong>三海克斯选取次数优先</strong>
+            <span>按三个目标海克斯的总选取次数排名，次数相同再看红包净胜场</span>
           </div>
         </div>
         <div class="bomb-ranking-list">
@@ -2377,14 +2515,11 @@
                     )
                     .join("")}
                 </div>
-                <div class="bomb-metric"><strong>${row.picks}</strong><span>次数</span></div>
-                <div class="bomb-metric"><strong>${row.wins}-${row.games - row.wins}</strong><span>红包胜-负</span></div>
-                <div class="bomb-metric"><strong>${formatInt(row.avgDpm)}</strong><span>平均 DPM</span></div>
-                <div class="bomb-metric"><strong>${row.avgPressure.toFixed(0)}</strong><span>输出百分位</span></div>
+                <div class="bomb-metric"><strong>${row.wins}-${row.losses}</strong><span>红包胜-负</span></div>
+                <div class="bomb-metric"><strong>${formatPercent(row.winRate, 1)}</strong><span>红包胜率</span></div>
                 <div class="bomb-score-box">
-                  <strong>${row.bombScore.toFixed(1)}</strong>
-                  <span>轰炸指数</span>
-                  <div class="bomb-score-bar"><span style="width:${row.bombScore}%"></span></div>
+                  <strong>${row.picks}</strong>
+                  <span>选取次数</span>
                 </div>
                 ${icon("chevron")}
               </button>`
@@ -2543,8 +2678,8 @@
     return `
       <section class="method-card">
         <div class="eyebrow">METHODOLOGY</div>
-        <h2>海斗指数：相对表现，而不是伤害排行榜</h2>
-        <p>每局先在同一车队内部计算五项表现的百分位，再按英雄主定位调整权重，最后加入 10% 红包胜负结果。玩家指数会按最近 12 局加权平均，并用样本量做可信度修正。</p>
+        <h2>实力榜看真实数据，海斗指数作综合参考</h2>
+        <p>玩家实力榜只按五人完整局的实际伤害排序：场均英雄伤害高的在前，场均伤害完全相同再比累计伤害。下面的海斗指数只是综合表现参考，不再决定实力榜名次。</p>
         <div class="formula-box">
           <span class="formula-chip">海斗指数</span><span>=</span><span>50 + (近期表现 - 50)</span><span>×</span><span>样本可信度</span>
           <span class="muted">|</span><span>单局评分 = 90% 相对表现 + 10% 红包胜负</span>
@@ -2556,7 +2691,7 @@
           <div class="method-metric">${icon("gauge")}<strong>承压恢复</strong><p>承伤、治疗量和控制时间综合，照顾坦克与功能位。</p></div>
           <div class="method-metric">${icon("flame")}<strong>资源效率</strong><p>伤害 / 金币，衡量同样的钱打出了多少有效输出。</p></div>
         </div>
-        <div class="info-strip">${icon("info")}<span>评分刻度是车队内相对分。其中 10% 红包胜负只看所在楼层队是否成为本局最高有效伤害队，不使用游戏胜负。</span></div>
+        <div class="info-strip">${icon("info")}<span>实力榜名次只由实际场均伤害决定。海斗指数是车队内相对分，其中红包胜负只看所在楼层队是否成为本局最高有效伤害队，不使用游戏胜负。</span></div>
       </section>
 
       <div class="section-row"><div><h2>定位权重</h2><p>所有权重总和为 100%，红包胜负另占 10%</p></div></div>
@@ -2730,22 +2865,22 @@
           <div class="detail-meta">
             <span>${icon("flame")}${row.games} 局触发</span>
             <span>${icon("target")}${row.picks} 次海克斯</span>
-            <span>${icon("wallet")}红包 ${row.wins} 胜 ${row.games - row.wins} 负</span>
+            <span>${icon("wallet")}红包 ${row.wins} 胜 ${row.losses} 负</span>
           </div>
         </div>
-        <div class="detail-score">${row.bombScore.toFixed(1)}</div>
+        <div class="detail-score">${row.picks}</div>
       </div>
       <div class="modal-body">
         <div class="three-columns">
-          <div class="score-part"><span>平均输出百分位</span><strong>${row.avgPressure.toFixed(0)}</strong></div>
-          <div class="score-part"><span>修正红包胜率</span><strong>${formatPercent(row.smoothedWinRate, 0)}</strong></div>
-          <div class="score-part"><span>平均 DPM</span><strong>${formatInt(row.avgDpm)}</strong></div>
+          <div class="score-part"><span>三海克斯选取次数</span><strong>${row.picks}</strong></div>
+          <div class="score-part"><span>红包胜-负</span><strong>${row.wins}-${row.losses}</strong></div>
+          <div class="score-part"><span>红包胜率</span><strong>${formatPercent(row.winRate, 1)}</strong></div>
         </div>
-        <div class="info-strip">${icon("info")}<span>轰炸指数 = 70% 平均同局输出百分位 + 30% 小样本修正红包胜率。只统计完整五人已结算红包局，红包胜指所在楼层队成为最高有效伤害队。</span></div>
+        <div class="info-strip">${icon("info")}<span>先按三个目标海克斯的总选取次数从高到低排名，选取次数相同再比红包净胜场（红包胜场减红包负场）。只统计完整五人已结算红包局，红包胜指所在楼层队成为最高有效伤害队。</span></div>
         <div class="section-row"><div><h2>全部触发记录</h2><p>按时间倒序，点击任意一行查看该局完整结算</p></div><span class="tag flame">${row.entries.length} 局</span></div>
         <div class="table-shell">
           <table class="data-table">
-            <thead><tr><th>时间 / 对局</th><th>英雄</th><th>触发海克斯</th><th>楼层队伍</th><th>红包结果</th><th class="text-right">输出百分位</th><th class="text-right">伤害</th><th class="text-right">DPM</th></tr></thead>
+            <thead><tr><th>时间 / 对局</th><th>英雄</th><th>触发海克斯</th><th>楼层队伍</th><th>红包结果</th></tr></thead>
             <tbody>
               ${row.entries
                 .map(
@@ -2784,13 +2919,6 @@
                     <td><span class="tag ${
                       entry.win ? "good" : "bad"
                     }">${entry.win ? "红包胜" : "红包负"}</span></td>
-                    <td class="text-right mono">${entry.outputPercentile.toFixed(
-                      0
-                    )}</td>
-                    <td class="text-right mono">${formatInt(
-                      entry.player.damage
-                    )}</td>
-                    <td class="text-right mono">${formatInt(entry.dpm)}</td>
                   </tr>`
                 )
                 .join("")}
@@ -2921,9 +3049,9 @@
       <div class="detail-hero">
         <div class="detail-title">
           <h2>${escapeHtml(analysis.winner?.gameName || "无")} 收割 ${(analysis.winner?.score || 0).toFixed(1)} 分</h2>
-          <div class="detail-meta"><span>${icon("clock")}${formatDuration(match.durationSeconds)}</span><span>${icon("users")}${(match.floorOrder || []).length} 人楼层</span><span>${icon("target")}${escapeHtml(analysis.damageKing?.gameName || "")}</span><span>${icon("wallet")}${settlement?.status === "settled" ? `${formatMoney(settlement.totalFlow)} 流水` : "未纳入红包"}</span></div>
+          <div class="detail-meta"><span>${icon("clock")}${formatDuration(match.durationSeconds)}</span><span>${icon("users")}${(match.floorOrder || []).length} 人楼层</span><span>${icon("target")}${escapeHtml(analysis.damageKing?.gameName || "")}</span><span>${icon("wallet")}${settlement?.status === "settled" ? `${formatMoney(settlement.totalFlow)} 流水` : settlement?.status === "void" ? "流局 · 无红包" : "未纳入红包"}</span></div>
         </div>
-        <div class="detail-result"><span class="tag ${settlement?.status === "settled" ? "good" : ""}">${settlement?.status === "settled" ? `红包最高队 · ${escapeHtml(winningTeam?.label || "")}` : "未结算"}</span><span class="detail-score">${formatInt(winningTeam?.effectiveDamage || 0)}</span></div>
+        <div class="detail-result"><span class="tag ${settlement?.status === "settled" ? "good" : ""}">${settlement?.status === "settled" ? `红包最高队 · ${escapeHtml(winningTeam?.label || "")}` : settlement?.status === "void" ? "流局 · 无红包" : "未结算"}</span><span class="detail-score">${formatInt(winningTeam?.effectiveDamage || 0)}</span></div>
       </div>
       <div class="modal-body">
         ${
@@ -3540,6 +3668,12 @@
       const playerId = actionEl.dataset.playerId || "";
       ui.luckExpandedPlayer =
         ui.luckExpandedPlayer === playerId ? "" : playerId;
+      render();
+    }
+    if (action === "toggle-void-player") {
+      const playerId = actionEl.dataset.playerId || "";
+      ui.voidExpandedPlayer =
+        ui.voidExpandedPlayer === playerId ? "" : playerId;
       render();
     }
     if (action === "close-modal") closeModal();
